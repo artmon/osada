@@ -1,6 +1,22 @@
-// Единый источник чисел карты, камеры, раскладки и визуальных констант.
-// Балансовые числа юнитов/экономики добавляются на следующих этапах
-// (спека .claude/siege-rts.md, §4, §10.1).
+// Единый источник чисел карты, камеры, юнитов, раскладки и визуальных констант.
+// Балансовые числа экономики/боя добавляются на следующих этапах
+// (спека .claude/siege-rts.md, §4, §5, §7, §10).
+
+import type { BuildingKind, UnitType } from './types';
+
+export type { TilePoint } from './types';
+
+export const SIMULATION = {
+  stepSec: 1 / 30,
+} as const;
+
+export const INPUT = {
+  dragThresholdPx: 5,
+} as const;
+
+export const PATHFINDING = {
+  flowFieldCacheSize: 8,
+} as const;
 
 export const WORLD = {
   cols: 120,
@@ -15,6 +31,8 @@ export const CAMERA = {
   maxZoom: 2,
   defaultZoom: 1,
   wheelZoomStep: 1.1,
+  /** Пикселей прокрутки на один щелчок колеса (для масштабирования к курсору). */
+  wheelPxPerNotch: 100,
   /** Пикселей в строке для WheelEvent.deltaMode === DOM_DELTA_LINE (Firefox). */
   wheelLinePx: 16,
   keyZoomStepsPerSec: 8,
@@ -27,6 +45,19 @@ export const RENDER = {
   borderWidth: 4,
   hintMargin: 16,
   hintFontPx: 14,
+  unitHpBarWidthPx: 28,
+  unitHpBarHeightPx: 4,
+  unitHpBarOffsetPx: 8,
+  unitOutlinePx: 2,
+  hpMediumRatio: 0.5,
+  hpLowRatio: 0.25,
+  selectionRectFill: 'rgba(255, 255, 255, 0.08)',
+  selectionRectLinePx: 1,
+  veinHalfSizePx: 12,
+  veinPulseHz: 1.5,
+  veinPulseAmplitude: 0.15,
+  buildingInsetPx: 3,
+  buildingBattlements: 4,
 } as const;
 
 export const COLORS = {
@@ -34,6 +65,26 @@ export const COLORS = {
   border: '#0b0906',
   grid: 'rgba(0, 0, 0, 0.12)',
   hint: 'rgba(255, 255, 255, 0.85)',
+  selection: '#ffffff',
+  teams: {
+    player: '#3b82f6',
+    ai: '#ef4444',
+  },
+  unitOutline: '#101010',
+  hpBar: {
+    background: 'rgba(0, 0, 0, 0.65)',
+    high: '#22c55e',
+    medium: '#eab308',
+    low: '#ef4444',
+  },
+  buildings: {
+    castle: '#3b2f24',
+    towerRoof: '#2a2118',
+    wall: '#8b7355',
+    wallBorder: '#4a3b2c',
+  },
+  vein: '#eab308',
+  veinDark: '#a16207',
   terrain: {
     plain: '#3d5a2c',
     plainAlt: '#425f2f',
@@ -61,6 +112,42 @@ export const TERRAIN = {
 
 export type Terrain = (typeof TERRAIN)[keyof typeof TERRAIN];
 
+// --- Юниты (спека §7) ---------------------------------------------------------
+// На этапе 2 используются hp, скорость и радиус; стоимость/урон/дальность/обзор
+// добавляются вместе с экономикой и боем.
+
+export interface UnitStats {
+  name: string;
+  hp: number;
+  speedTilesPerSec: number;
+  radiusTiles: number;
+}
+
+export const UNITS = {
+  infantry: { name: 'Пехота', hp: 35, speedTilesPerSec: 1.0, radiusTiles: 0.3 },
+  archer: { name: 'Лучники', hp: 20, speedTilesPerSec: 0.8, radiusTiles: 0.28 },
+  cavalry: { name: 'Кавалерия', hp: 45, speedTilesPerSec: 2.5, radiusTiles: 0.38 },
+  siege: { name: 'Осадное орудие', hp: 60, speedTilesPerSec: 0.4, radiusTiles: 0.42 },
+} as const satisfies Record<UnitType, UnitStats>;
+
+export const UNIT_MOVEMENT = {
+  separationStrength: 0.5,
+} as const;
+
+// --- Постройки (спека §5) -----------------------------------------------------
+
+export interface BuildingStats {
+  hp: number;
+  cols: number;
+  rows: number;
+}
+
+export const BUILDINGS = {
+  castle: { hp: 1500, cols: 4, rows: 4 },
+  tower: { hp: 250, cols: 1, rows: 1 },
+  wall: { hp: 150, cols: 1, rows: 1 },
+} as const satisfies Record<BuildingKind, BuildingStats>;
+
 // --- Раскладка карты 120×80 (спека §4) -------------------------------------
 // Все прямоугольники заданы в клетках; поворот на 180° вокруг центра карты
 // переводит клетку (col, row) в (119 - col, 79 - row).
@@ -70,11 +157,6 @@ export interface Rect {
   row: number;
   cols: number;
   rows: number;
-}
-
-export interface TilePoint {
-  col: number;
-  row: number;
 }
 
 export const MAP_LAYOUT = {
@@ -110,19 +192,28 @@ export const MAP_LAYOUT = {
     { col: 73, row: 35 },
   ],
   /**
-   * Базы: внешний контур стен 6×6, внутри замок 4×4 и проход 2×1 в стене
-   * со стороны центра карты (верхняя стена у игрока, нижняя у AI).
+   * Базы: внешний контур 6×6, внутри замок 4×4, проход 2×1 в стене
+   * со стороны центра (верхняя стена у игрока, нижняя у AI) и 2 башни
+   * в ближайших к центру углах периметра; остальные клетки периметра — стены.
    */
   bases: {
     player: {
       outer: { col: 8, row: 64, cols: 6, rows: 6 },
       castle: { col: 9, row: 65, cols: 4, rows: 4 },
       gate: { col: 10, row: 64, cols: 2, rows: 1 },
+      towers: [
+        { col: 8, row: 64 },
+        { col: 13, row: 64 },
+      ],
     },
     ai: {
       outer: { col: 106, row: 10, cols: 6, rows: 6 },
       castle: { col: 107, row: 11, cols: 4, rows: 4 },
       gate: { col: 108, row: 15, cols: 2, rows: 1 },
+      towers: [
+        { col: 106, row: 15 },
+        { col: 111, row: 15 },
+      ],
     },
   },
 } as const;

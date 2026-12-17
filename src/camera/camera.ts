@@ -61,10 +61,19 @@ export class Camera {
     this.panByScreen(after.x - screenX, after.y - screenY);
   }
 
+  /** Экранные координаты мировой точки (без аллокаций — для рендера юнитов). */
+  screenX(worldX: number): number {
+    return (worldX - this.centerX) * this.zoom + this.viewport.width / 2;
+  }
+
+  screenY(worldY: number): number {
+    return (worldY - this.centerY) * this.zoom + this.viewport.height / 2;
+  }
+
   worldToScreen(worldX: number, worldY: number): { x: number; y: number } {
     return {
-      x: (worldX - this.centerX) * this.zoom + this.viewport.width / 2,
-      y: (worldY - this.centerY) * this.zoom + this.viewport.height / 2,
+      x: this.screenX(worldX),
+      y: this.screenY(worldY),
     };
   }
 

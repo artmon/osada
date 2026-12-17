@@ -1,4 +1,4 @@
-import { MAP_LAYOUT, TERRAIN, WORLD, type Rect, type Terrain } from './constants';
+import { MAP_LAYOUT, TERRAIN, WORLD, type Rect, type Terrain, type TilePoint } from './constants';
 
 export { TERRAIN, type Terrain } from './constants';
 
@@ -72,6 +72,32 @@ export function isWalkable(map: GameMap, col: number, row: number, blocked?: Rea
   if (terrain !== TERRAIN.PLAIN && terrain !== TERRAIN.BRIDGE) return false;
   if (blocked && blocked.has(tileIndex(map, col, row))) return false;
   return true;
+}
+
+/**
+ * Ближайшая проходимая клетка к (col, row): сама клетка, если проходима,
+ * иначе поиск по расширяющимся квадратным кольцам (Чебышев). null — карта
+ * полностью непроходима (не бывает на нашей карте).
+ */
+export function nearestWalkable(
+  map: GameMap,
+  col: number,
+  row: number,
+  blocked?: ReadonlySet<number>,
+): TilePoint | null {
+  if (isWalkable(map, col, row, blocked)) return { col, row };
+  const maxRadius = Math.max(map.cols, map.rows);
+  for (let radius = 1; radius <= maxRadius; radius++) {
+    for (let dr = -radius; dr <= radius; dr++) {
+      for (let dc = -radius; dc <= radius; dc++) {
+        if (Math.max(Math.abs(dc), Math.abs(dr)) !== radius) continue;
+        const c = col + dc;
+        const r = row + dr;
+        if (isWalkable(map, c, r, blocked)) return { col: c, row: r };
+      }
+    }
+  }
+  return null;
 }
 
 /** Все клетки прямоугольника (для тестов раскладки). */

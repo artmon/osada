@@ -1,8 +1,11 @@
 import { Camera } from './camera/camera';
-import { CAMERA, WORLD } from './game/constants';
+import { CAMERA, SIMULATION, WORLD } from './game/constants';
 import { createMap } from './game/map';
+import type { Command } from './game/types';
+import { applyCommand, createWorld, spawnDebugUnits, updateWorld } from './game/world';
 import { Keyboard } from './input/keyboard';
 import { Mouse } from './input/mouse';
+import { Selection } from './input/selection';
 import { Renderer } from './render/renderer';
 
 function getCanvasAndContext(): {
@@ -31,7 +34,14 @@ const camera = new Camera({
 });
 const keyboard = new Keyboard(window);
 const mouse = new Mouse(canvas);
-const renderer = new Renderer(createMap());
+const map = createMap();
+const world = createWorld(map);
+spawnDebugUnits(world);
+const renderer = new Renderer(map);
+const pendingCommands: Command[] = [];
+const selection = new Selection(canvas, keyboard, camera, () => world, (command) => {
+  pendingCommands.push(command);
+});
 
 let dpr = 1;
 let viewportWidth = 1;
@@ -48,7 +58,7 @@ function resize(): void {
 resize();
 window.addEventListener('resize', resize);
 
-function update(dt: number): void {
+function updateCamera(dt: number): void {
   let dx = 0;
   let dy = 0;
   const pan = CAMERA.panSpeedPxPerSec * dt;
@@ -69,7 +79,7 @@ function update(dt: number): void {
 
   const wheel = mouse.consumeWheel();
   if (wheel !== 0) {
-    const factor = Math.pow(CAMERA.wheelZoomStep, -wheel / 100);
+    const factor = Math.pow(CAMERA.wheelZoomStep, -wheel / CAMERA.wheelPxPerNotch);
     camera.zoomAt(mouse.x, mouse.y, factor);
   }
 
@@ -81,16 +91,37 @@ function update(dt: number): void {
   }
 }
 
+function stepSimulation(accumulator: number): number {
+  const step = SIMULATION.stepSec;
+  while (accumulator >= step) {
+    for (const command of pendingCommands) applyCommand(world, command);
+    pendingCommands.length = 0;
+    updateWorld(world, step);
+    accumulator -= step;
+  }
+  return accumulator;
+}
+
 function render(): void {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  renderer.draw(ctx, camera, viewportWidth, viewportHeight);
+  renderer.draw(
+    ctx,
+    camera,
+    viewportWidth,
+    viewportHeight,
+    world,
+    selection.selectedIds,
+    selection.dragRect,
+  );
 }
 
 let lastTime = performance.now();
+let accumulator = 0;
 function frame(now: number): void {
   const dt = Math.min(0.1, Math.max(0, (now - lastTime) / 1000));
   lastTime = now;
-  update(dt);
+  updateCamera(dt);
+  accumulator = stepSimulation(accumulator + dt);
   render();
   requestAnimationFrame(frame);
 }

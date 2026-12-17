@@ -1,0 +1,235 @@
+import type { Camera } from '../camera/camera';
+import { INPUT, UNITS, WORLD } from '../game/constants';
+import type { Command, ScreenRect, Unit } from '../game/types';
+import { buildingAtTile, veinAtTile, type World } from '../game/world';
+import type { Keyboard } from './keyboard';
+
+const GROUP_COUNT = 9;
+
+/** Ближайший свой юнит под мировой точкой (клик). */
+export function pickPlayerUnitAt(units: readonly Unit[], worldX: number, worldY: number): Unit | null {
+  let best: Unit | null = null;
+  let bestDistSq = Infinity;
+  for (const unit of units) {
+    if (unit.owner !== 'player') continue;
+    const radius = UNITS[unit.type].radiusTiles * WORLD.tileSize;
+    const dx = unit.x - worldX;
+    const dy = unit.y - worldY;
+    const distSq = dx * dx + dy * dy;
+    if (distSq <= radius * radius && distSq < bestDistSq) {
+      best = unit;
+      bestDistSq = distSq;
+    }
+  }
+  return best;
+}
+
+/** ID своих юнитов, чей центр попал в мировой прямоугольник выделения. */
+export function selectPlayerUnitIdsInRect(
+  units: readonly Unit[],
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+): number[] {
+  const minX = Math.min(x0, x1);
+  const maxX = Math.max(x0, x1);
+  const minY = Math.min(y0, y1);
+  const maxY = Math.max(y0, y1);
+  const ids: number[] = [];
+  for (const unit of units) {
+    if (unit.owner !== 'player') continue;
+    if (unit.x >= minX && unit.x <= maxX && unit.y >= minY && unit.y <= maxY) ids.push(unit.id);
+  }
+  return ids;
+}
+
+function digitIndex(code: string): number {
+  let digit = 0;
+  if (code.startsWith('Digit')) digit = Number(code.slice(5));
+  else if (code.startsWith('Numpad')) digit = Number(code.slice(6));
+  if (!Number.isInteger(digit) || digit < 1 || digit > GROUP_COUNT) return -1;
+  return digit - 1;
+}
+
+interface Point {
+  x: number;
+  y: number;
+}
+
+/**
+ * Выделение и приказы игрока (спека §10.1–10.2):
+ * рамка ЛКМ / Shift-добавление / Esc / Ctrl+A / отряды Ctrl+1–9 и 1–9,
+ * ПКМ — движение, S — стоп. Все клавиши — по event.code.
+ */
+export class Selection {
+  private readonly selected = new Set<number>();
+  private dragStart: Point | null = null;
+  private dragCurrent: Point | null = null;
+  private readonly groups: Array<Set<number>> = Array.from({ length: GROUP_COUNT }, () => new Set<number>());
+  private readonly unsubscribeKey: () => void;
+
+  constructor(
+    private readonly canvas: HTMLCanvasElement,
+    keyboard: Keyboard,
+    private readonly camera: Camera,
+    private readonly getWorld: () => World,
+    private readonly emit: (command: Command) => void,
+  ) {
+    canvas.addEventListener('mousedown', this.onMouseDown);
+    window.addEventListener('mousemove', this.onMouseMove);
+    window.addEventListener('mouseup', this.onMouseUp);
+    this.unsubscribeKey = keyboard.onKeyDown(this.onKeyDown);
+  }
+
+  get selectedIds(): ReadonlySet<number> {
+    return this.selected;
+  }
+
+  get dragRect(): ScreenRect | null {
+    if (!this.dragStart || !this.dragCurrent) return null;
+    const x = Math.min(this.dragStart.x, this.dragCurrent.x);
+    const y = Math.min(this.dragStart.y, this.dragCurrent.y);
+    return {
+      x,
+      y,
+      width: Math.abs(this.dragCurrent.x - this.dragStart.x),
+      height: Math.abs(this.dragCurrent.y - this.dragStart.y),
+    };
+  }
+
+  destroy(): void {
+    this.canvas.removeEventListener('mousedown', this.onMouseDown);
+    window.removeEventListener('mousemove', this.onMouseMove);
+    window.removeEventListener('mouseup', this.onMouseUp);
+    this.unsubscribeKey();
+  }
+
+  private point(e: MouseEvent): Point {
+    const rect = this.canvas.getBoundingClientRect();
+    return { x: e.clientX - rect.left, y: e.clientY - rect.top };
+  }
+
+  private alivePlayerSelectedIds(world: World): number[] {
+    const ids: number[] = [];
+    for (const unit of world.units) {
+      if (unit.owner === 'player' && this.selected.has(unit.id)) ids.push(unit.id);
+    }
+    return ids;
+  }
+
+  private readonly onMouseDown = (e: MouseEvent): void => {
+    if (e.button === 0) {
+      e.preventDefault();
+      const p = this.point(e);
+      this.dragStart = p;
+      this.dragCurrent = p;
+    } else if (e.button === 2) {
+      e.preventDefault();
+      this.issueMove(e);
+    }
+  };
+
+  private readonly onMouseMove = (e: MouseEvent): void => {
+    if (!this.dragStart) return;
+    this.dragCurrent = this.point(e);
+  };
+
+  private readonly onMouseUp = (e: MouseEvent): void => {
+    if (e.button !== 0 || !this.dragStart) return;
+    const start = this.dragStart;
+    const end = this.point(e);
+    this.dragStart = null;
+    this.dragCurrent = null;
+
+    const world = this.getWorld();
+    const distance = Math.hypot(end.x - start.x, end.y - start.y);
+    if (distance <= INPUT.dragThresholdPx) {
+      const point = this.camera.screenToWorld(end.x, end.y);
+      const picked = pickPlayerUnitAt(world.units, point.x, point.y);
+      if (picked) {
+        if (!e.shiftKey) this.selected.clear();
+        this.selected.add(picked.id);
+      } else if (!e.shiftKey) {
+        this.selected.clear();
+      }
+      return;
+    }
+
+    const minX = Math.min(start.x, end.x);
+    const minY = Math.min(start.y, end.y);
+    const maxX = Math.max(start.x, end.x);
+    const maxY = Math.max(start.y, end.y);
+    const a = this.camera.screenToWorld(minX, minY);
+    const b = this.camera.screenToWorld(maxX, maxY);
+    const ids = selectPlayerUnitIdsInRect(world.units, a.x, a.y, b.x, b.y);
+    if (!e.shiftKey) this.selected.clear();
+    for (const id of ids) this.selected.add(id);
+  };
+
+  private issueMove(e: MouseEvent): void {
+    if (this.selected.size === 0) return;
+    const screen = this.point(e);
+    const worldPoint = this.camera.screenToWorld(screen.x, screen.y);
+    if (
+      worldPoint.x < 0 ||
+      worldPoint.y < 0 ||
+      worldPoint.x >= WORLD.width ||
+      worldPoint.y >= WORLD.height
+    ) {
+      return;
+    }
+    const col = Math.floor(worldPoint.x / WORLD.tileSize);
+    const row = Math.floor(worldPoint.y / WORLD.tileSize);
+    const world = this.getWorld();
+    if (veinAtTile(world, col, row)) return;
+    const building = buildingAtTile(world, col, row);
+    if (building && building.owner === 'player') return;
+    const unitIds = this.alivePlayerSelectedIds(world);
+    if (unitIds.length === 0) return;
+    this.emit({ type: 'move', player: 'player', unitIds, col, row });
+  }
+
+  private readonly onKeyDown = (e: KeyboardEvent): void => {
+    if (e.repeat) return;
+    const ctrl = e.ctrlKey || e.metaKey;
+
+    if (e.code === 'Escape') {
+      this.selected.clear();
+      this.dragStart = null;
+      this.dragCurrent = null;
+      return;
+    }
+
+    const world = this.getWorld();
+
+    if (e.code === 'KeyA' && ctrl) {
+      e.preventDefault();
+      this.selected.clear();
+      for (const unit of world.units) {
+        if (unit.owner === 'player') this.selected.add(unit.id);
+      }
+      return;
+    }
+
+    if (e.code === 'KeyS' && !ctrl && !e.altKey) {
+      const unitIds = this.alivePlayerSelectedIds(world);
+      if (unitIds.length > 0) this.emit({ type: 'stop', player: 'player', unitIds });
+      return;
+    }
+
+    const group = digitIndex(e.code);
+    if (group < 0) return;
+    if (ctrl) {
+      e.preventDefault();
+      this.groups[group] = new Set(this.alivePlayerSelectedIds(world));
+      return;
+    }
+    if (e.altKey) return;
+    this.selected.clear();
+    const members = this.groups[group];
+    for (const unit of world.units) {
+      if (unit.owner === 'player' && members.has(unit.id)) this.selected.add(unit.id);
+    }
+  };
+}

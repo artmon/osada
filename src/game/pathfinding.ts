@@ -213,6 +213,47 @@ export function findPath(
   return null;
 }
 
+/**
+ * LRU-кэш последних N flow field-полей с общей целью (спека §15).
+ * Ключ — клетка цели; при изменении препятствий (разрушение стены) создаётся
+ * новый кэш/поле.
+ */
+export class FlowFieldCache {
+  private readonly entries: Array<{
+    col: number;
+    row: number;
+    blocked: ReadonlySet<number> | undefined;
+    field: FlowField;
+  }> = [];
+  private readonly capacity: number;
+
+  constructor(
+    private readonly map: GameMap,
+    capacity: number,
+  ) {
+    this.capacity = Math.max(1, capacity);
+  }
+
+  get size(): number {
+    return this.entries.length;
+  }
+
+  get(target: TilePoint, blocked?: ReadonlySet<number>): FlowField {
+    for (let i = 0; i < this.entries.length; i++) {
+      const entry = this.entries[i];
+      if (entry.col === target.col && entry.row === target.row && entry.blocked === blocked) {
+        this.entries.splice(i, 1);
+        this.entries.push(entry);
+        return entry.field;
+      }
+    }
+    const field = new FlowField(this.map, [target], blocked);
+    this.entries.push({ col: target.col, row: target.row, blocked, field });
+    if (this.entries.length > this.capacity) this.entries.shift();
+    return field;
+  }
+}
+
 /** Октильная эвристика (шаг 1 по ортогонали, √2 по диагонали). */
 function heuristic(from: TilePoint, to: TilePoint): number {
   const dx = Math.abs(from.col - to.col);
