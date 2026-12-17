@@ -1,17 +1,20 @@
 import type { Camera } from '../camera/camera';
 import { COLORS, RENDER, WORLD } from '../game/constants';
+import type { HudLayout } from '../game/hud';
 import type { GameMap } from '../game/map';
 import type { Building, ScreenRect, Vein } from '../game/types';
 import type { World } from '../game/world';
+import { HudLayer } from './hud';
 import { MapLayer } from './mapLayer';
 import { UnitsLayer } from './unitsLayer';
 
 const TILE = WORLD.tileSize;
 
-/** Рендерер: террейн → жилы и постройки → юниты → рамка выделения → рамка мира. */
+/** Рендерер: террейн → жилы и постройки → юниты → рамка выделения → рамка мира → HUD. */
 export class Renderer {
   private readonly mapLayer: MapLayer;
   private readonly unitsLayer = new UnitsLayer();
+  private readonly hudLayer = new HudLayer();
 
   constructor(map: GameMap) {
     this.mapLayer = new MapLayer(map);
@@ -25,6 +28,7 @@ export class Renderer {
     world: World,
     selectedIds: ReadonlySet<number>,
     dragRect: ScreenRect | null,
+    hudLayout: HudLayout,
   ): void {
     ctx.fillStyle = COLORS.outside;
     ctx.fillRect(0, 0, viewportWidth, viewportHeight);
@@ -56,15 +60,7 @@ export class Renderer {
     ctx.lineWidth = RENDER.borderWidth;
     ctx.strokeRect(topLeft.x, topLeft.y, bottomRight.x - topLeft.x, bottomRight.y - topLeft.y);
 
-    ctx.fillStyle = COLORS.hint;
-    ctx.font = `${RENDER.hintFontPx}px system-ui, sans-serif`;
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'top';
-    ctx.fillText(
-      'ЛКМ/рамка — выделение, ПКМ — идти, S — стоп, Esc — снять, Ctrl+A — все, Ctrl+1–9 / 1–9 — отряды, колесо и +/− — зум.',
-      RENDER.hintMargin,
-      RENDER.hintMargin,
-    );
+    this.hudLayer.draw(ctx, viewportWidth, hudLayout, world, selectedIds);
   }
 
   private drawVein(
@@ -96,7 +92,7 @@ export class Renderer {
     ctx.lineTo(cx, cy + size);
     ctx.lineTo(cx - size, cy);
     ctx.closePath();
-    ctx.fillStyle = COLORS.vein;
+    ctx.fillStyle = vein.controller ? COLORS.teams[vein.controller] : COLORS.vein;
     ctx.fill();
     ctx.lineWidth = 1.5 * zoom;
     ctx.strokeStyle = COLORS.veinDark;

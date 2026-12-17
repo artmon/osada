@@ -1,12 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { BUILDINGS, MAP_LAYOUT, PATHFINDING, UNITS, WORLD } from '../src/game/constants';
+import { BUILDINGS, ECONOMY, MAP_LAYOUT, PATHFINDING, UNIT_ORDER, WORLD } from '../src/game/constants';
 import { createMap, isWalkable, tileIndex } from '../src/game/map';
 import { FlowFieldCache } from '../src/game/pathfinding';
 import {
   applyCommand,
   buildingAtTile,
   createWorld,
-  spawnDebugUnits,
   spawnUnit,
   veinAtTile,
   type World,
@@ -73,24 +72,19 @@ describe('Начальный мир', () => {
     }
   });
 
-  it('отладочный спавн ставит по 4 юнита каждой стороне на проходимые клетки', () => {
+  it('стартует без юнитов: все жилы нейтральны, у каждого базовый доход замка', () => {
     const world = createWorld(createMap());
-    spawnDebugUnits(world);
-    expect(world.units).toHaveLength(8);
-
-    const players = world.units.filter((u) => u.owner === 'player');
-    const ais = world.units.filter((u) => u.owner === 'ai');
-    expect(players).toHaveLength(4);
-    expect(ais).toHaveLength(4);
-    expect(new Set(players.map((u) => u.type))).toEqual(new Set(['infantry', 'archer', 'cavalry', 'siege']));
-
-    for (const unit of world.units) {
-      expect(unit.hp).toBe(UNITS[unit.type].hp);
-      expect(unit.destination).toBeNull();
-      const col = Math.floor(unit.x / WORLD.tileSize);
-      const row = Math.floor(unit.y / WORLD.tileSize);
-      expect(isWalkable(world.map, col, row, world.blockedTiles), `${unit.owner}/${unit.type}`).toBe(true);
+    expect(world.units).toHaveLength(0);
+    for (const vein of world.veins) {
+      expect(vein.controller).toBeNull();
     }
+    expect(world.gold.player).toBe(ECONOMY.startingGold);
+    expect(world.gold.ai).toBe(ECONOMY.startingGold);
+    expect(world.incomePerSec).toEqual({
+      player: ECONOMY.castleIncomePerSec,
+      ai: ECONOMY.castleIncomePerSec,
+    });
+    expect(UNIT_ORDER).toEqual(['infantry', 'archer', 'cavalry', 'siege']);
   });
 });
 
@@ -100,7 +94,7 @@ describe('Приказы мира', () => {
     world.units.length = 0;
     world.veins.length = 0;
     for (const vein of MAP_LAYOUT.veins) {
-      world.veins.push({ id: world.nextId++, col: vein.col, row: vein.row });
+      world.veins.push({ id: world.nextId++, col: vein.col, row: vein.row, controller: null });
     }
     return world;
   }

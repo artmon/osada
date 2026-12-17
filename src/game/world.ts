@@ -1,8 +1,12 @@
-import { BUILDINGS, MAP_LAYOUT, PATHFINDING, UNITS, WORLD, type Rect } from './constants';
+import { BUILDINGS, ECONOMY, MAP_LAYOUT, PATHFINDING, type Rect } from './constants';
+import { recomputeControl, updateEconomy } from './economy';
 import { nearestWalkable, tileIndex, type GameMap } from './map';
 import { FlowFieldCache } from './pathfinding';
-import type { Building, BuildingKind, Command, PlayerId, Unit, UnitType, Vein } from './types';
+import { cancelRecruit, createQueue, queueRecruit, updateProduction } from './production';
+import type { Building, BuildingKind, Command, PlayerId, ProductionQueue, Unit, Vein } from './types';
 import { updateUnits } from './units';
+
+export { spawnUnit } from './units';
 
 interface BaseLayout {
   outer: Rect;
@@ -21,6 +25,10 @@ export interface World {
   fieldCache: FlowFieldCache;
   timeSec: number;
   nextId: number;
+  gold: Record<PlayerId, number>;
+  incomePerSec: Record<PlayerId, number>;
+  queues: Record<PlayerId, ProductionQueue>;
+  controlTimer: number;
 }
 
 export function createWorld(map: GameMap): World {
@@ -33,15 +41,20 @@ export function createWorld(map: GameMap): World {
     fieldCache: new FlowFieldCache(map, PATHFINDING.flowFieldCacheSize),
     timeSec: 0,
     nextId: 1,
+    gold: { player: ECONOMY.startingGold, ai: ECONOMY.startingGold },
+    incomePerSec: { player: 0, ai: 0 },
+    queues: { player: createQueue(), ai: createQueue() },
+    controlTimer: ECONOMY.controlIntervalSec,
   };
 
   addBase(world, 'player', MAP_LAYOUT.bases.player);
   addBase(world, 'ai', MAP_LAYOUT.bases.ai);
 
   for (const vein of MAP_LAYOUT.veins) {
-    world.veins.push({ id: world.nextId++, col: vein.col, row: vein.row });
+    world.veins.push({ id: world.nextId++, col: vein.col, row: vein.row, controller: null });
   }
 
+  recomputeControl(world);
   return world;
 }
 
@@ -106,40 +119,6 @@ function addBase(world: World, owner: PlayerId, base: BaseLayout): void {
   }
 }
 
-/** Создать юнита в центре клетки (col, row). */
-export function spawnUnit(world: World, owner: PlayerId, type: UnitType, col: number, row: number): Unit {
-  const stats = UNITS[type];
-  const unit: Unit = {
-    id: world.nextId++,
-    owner,
-    type,
-    x: (col + 0.5) * WORLD.tileSize,
-    y: (row + 0.5) * WORLD.tileSize,
-    hp: stats.hp,
-    maxHp: stats.hp,
-    destination: null,
-  };
-  world.units.push(unit);
-  return unit;
-}
-
-/**
- * Отладочный спавн этапа 2: по одному юниту каждого типа у прохода каждой базы
- * (симметрично 180°). В этапе 3 его заменит очередь производства.
- */
-export function spawnDebugUnits(world: World): void {
-  const playerSlots: ReadonlyArray<{ type: UnitType; col: number; row: number }> = [
-    { type: 'infantry', col: 10, row: 63 },
-    { type: 'archer', col: 11, row: 63 },
-    { type: 'cavalry', col: 10, row: 62 },
-    { type: 'siege', col: 11, row: 62 },
-  ];
-  for (const slot of playerSlots) {
-    spawnUnit(world, 'player', slot.type, slot.col, slot.row);
-    spawnUnit(world, 'ai', slot.type, WORLD.cols - 1 - slot.col, WORLD.rows - 1 - slot.row);
-  }
-}
-
 export function buildingAtTile(world: World, col: number, row: number): Building | undefined {
   for (const building of world.buildings) {
     if (col >= building.col && col < building.col + building.cols && row >= building.row && row < building.row + building.rows) {
@@ -173,6 +152,16 @@ export function applyCommand(world: World, command: Command): void {
     return;
   }
 
+  if (command.type === 'recruit') {
+    queueRecruit(world, command.player, command.unitType);
+    return;
+  }
+
+  if (command.type === 'cancelRecruit') {
+    cancelRecruit(world, command.player, command.slotIndex);
+    return;
+  }
+
   if (command.unitIds.length === 0) return;
   if (command.col < 0 || command.row < 0 || command.col >= world.map.cols || command.row >= world.map.rows) return;
   if (veinAtTile(world, command.col, command.row)) return;
@@ -188,5 +177,7 @@ export function applyCommand(world: World, command: Command): void {
 
 export function updateWorld(world: World, dt: number): void {
   updateUnits(world, dt);
+  updateEconomy(world, dt);
+  updateProduction(world, dt);
   world.timeSec += dt;
 }

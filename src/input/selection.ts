@@ -1,10 +1,10 @@
 import type { Camera } from '../camera/camera';
-import { INPUT, UNITS, WORLD } from '../game/constants';
+import { INPUT, SELECTION, UNITS, WORLD } from '../game/constants';
 import type { Command, ScreenRect, Unit } from '../game/types';
 import { buildingAtTile, veinAtTile, type World } from '../game/world';
 import type { Keyboard } from './keyboard';
 
-const GROUP_COUNT = 9;
+const GROUP_COUNT = SELECTION.groupCount;
 
 /** Ближайший свой юнит под мировой точкой (клик). */
 export function pickPlayerUnitAt(units: readonly Unit[], worldX: number, worldY: number): Unit | null {
@@ -12,7 +12,7 @@ export function pickPlayerUnitAt(units: readonly Unit[], worldX: number, worldY:
   let bestDistSq = Infinity;
   for (const unit of units) {
     if (unit.owner !== 'player') continue;
-    const radius = UNITS[unit.type].radiusTiles * WORLD.tileSize;
+    const radius = UNITS[unit.type].radiusTiles * WORLD.tileSize * SELECTION.clickRadiusScale;
     const dx = unit.x - worldX;
     const dy = unit.y - worldY;
     const distSq = dx * dx + dy * dy;
@@ -75,6 +75,7 @@ export class Selection {
     private readonly camera: Camera,
     private readonly getWorld: () => World,
     private readonly emit: (command: Command) => void,
+    private readonly isHudPoint: (x: number, y: number) => boolean = () => false,
   ) {
     canvas.addEventListener('mousedown', this.onMouseDown);
     window.addEventListener('mousemove', this.onMouseMove);
@@ -119,9 +120,10 @@ export class Selection {
   }
 
   private readonly onMouseDown = (e: MouseEvent): void => {
+    const p = this.point(e);
+    if (this.isHudPoint(p.x, p.y)) return;
     if (e.button === 0) {
       e.preventDefault();
-      const p = this.point(e);
       this.dragStart = p;
       this.dragCurrent = p;
     } else if (e.button === 2) {

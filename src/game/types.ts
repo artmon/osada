@@ -38,6 +38,8 @@ export interface Vein {
   id: number;
   col: number;
   row: number;
+  /** Текущий владелец контроля (пересчитывается раз в 0.5 с), null — нейтральна. */
+  controller: PlayerId | null;
 }
 
 export interface MoveCommand {
@@ -54,7 +56,26 @@ export interface StopCommand {
   unitIds: number[];
 }
 
-export type Command = MoveCommand | StopCommand;
+export interface RecruitCommand {
+  type: 'recruit';
+  player: PlayerId;
+  unitType: UnitType;
+}
+
+export interface CancelRecruitCommand {
+  type: 'cancelRecruit';
+  player: PlayerId;
+  slotIndex: number;
+}
+
+export interface ProductionQueue {
+  orders: UnitType[];
+  progressSec: number;
+  /** Текущий заказ готов, но армия достигла лимита 60 — ждём слот. */
+  waitingForSlot: boolean;
+}
+
+export type Command = MoveCommand | StopCommand | RecruitCommand | CancelRecruitCommand;
 
 export interface ScreenRect {
   x: number;

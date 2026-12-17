@@ -1,6 +1,24 @@
 import { UNIT_MOVEMENT, UNITS, WORLD } from './constants';
 import { isWalkable } from './map';
+import type { PlayerId, Unit, UnitType } from './types';
 import type { World } from './world';
+
+/** Создать юнита в центре клетки (col, row). */
+export function spawnUnit(world: World, owner: PlayerId, type: UnitType, col: number, row: number): Unit {
+  const stats = UNITS[type];
+  const unit: Unit = {
+    id: world.nextId++,
+    owner,
+    type,
+    x: (col + 0.5) * WORLD.tileSize,
+    y: (row + 0.5) * WORLD.tileSize,
+    hp: stats.hp,
+    maxHp: stats.hp,
+    destination: null,
+  };
+  world.units.push(unit);
+  return unit;
+}
 
 /**
  * Шаг движения и мягкого расталкивания юнитов (спека §7, §15).
@@ -99,23 +117,23 @@ function applySeparation(world: World): void {
   }
 }
 
+function canStandAt(world: World, x: number, y: number): boolean {
+  const col = Math.floor(x / WORLD.tileSize);
+  const row = Math.floor(y / WORLD.tileSize);
+  return isWalkable(world.map, col, row, world.blockedTiles);
+}
+
 function tryMove(world: World, unit: { x: number; y: number }, dx: number, dy: number): void {
-  const tile = WORLD.tileSize;
-  const canStand = (x: number, y: number): boolean => {
-    const col = Math.floor(x / tile);
-    const row = Math.floor(y / tile);
-    return isWalkable(world.map, col, row, world.blockedTiles);
-  };
-  if (canStand(unit.x + dx, unit.y + dy)) {
+  if (canStandAt(world, unit.x + dx, unit.y + dy)) {
     unit.x += dx;
     unit.y += dy;
     return;
   }
-  if (dx !== 0 && canStand(unit.x + dx, unit.y)) {
+  if (dx !== 0 && canStandAt(world, unit.x + dx, unit.y)) {
     unit.x += dx;
     return;
   }
-  if (dy !== 0 && canStand(unit.x, unit.y + dy)) {
+  if (dy !== 0 && canStandAt(world, unit.x, unit.y + dy)) {
     unit.y += dy;
   }
 }

@@ -1,0 +1,35 @@
+import type { HudButton, HudLayout } from '../game/hud';
+import type { ScreenRect } from '../game/types';
+
+function pointInRect(x: number, y: number, r: ScreenRect): boolean {
+  return x >= r.x && y >= r.y && x < r.x + r.width && y < r.y + r.height;
+}
+
+export function hitHudButton(layout: HudLayout, x: number, y: number): HudButton | null {
+  for (const button of layout.buttons) {
+    if (pointInRect(x, y, button.rect)) return button;
+  }
+  return null;
+}
+
+export function hitQueueSlot(layout: HudLayout, x: number, y: number): number {
+  for (let i = 0; i < layout.queueSlots.length; i++) {
+    if (pointInRect(x, y, layout.queueSlots[i])) return i;
+  }
+  return -1;
+}
+
+/**
+ * Точка над любой видимой панелью HUD — клики по ней не должны выделять
+ * или двигать юнитов. Высота панели выделения — фактическая (0, если не видна).
+ */
+export function isPointInHud(layout: HudLayout, x: number, y: number, selectionHeight: number): boolean {
+  if (pointInRect(x, y, layout.goldPanel)) return true;
+  if (pointInRect(x, y, layout.timerPanel)) return true;
+  if (pointInRect(x, y, layout.recruitPanel)) return true;
+  if (selectionHeight > 0) {
+    const rect: ScreenRect = { ...layout.selectionPanel, height: selectionHeight };
+    if (pointInRect(x, y, rect)) return true;
+  }
+  return false;
+}

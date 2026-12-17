@@ -43,8 +43,7 @@ export const CAMERA = {
 
 export const RENDER = {
   borderWidth: 4,
-  hintMargin: 16,
-  hintFontPx: 14,
+  hintFontPx: 12,
   unitHpBarWidthPx: 28,
   unitHpBarHeightPx: 4,
   unitHpBarOffsetPx: 8,
@@ -118,20 +117,96 @@ export type Terrain = (typeof TERRAIN)[keyof typeof TERRAIN];
 
 export interface UnitStats {
   name: string;
+  /** Короткая подпись на кнопке найма в HUD. */
+  shortName: string;
   hp: number;
   speedTilesPerSec: number;
   radiusTiles: number;
+  cost: number;
+  buildTimeSec: number;
 }
 
 export const UNITS = {
-  infantry: { name: 'Пехота', hp: 35, speedTilesPerSec: 1.0, radiusTiles: 0.3 },
-  archer: { name: 'Лучники', hp: 20, speedTilesPerSec: 0.8, radiusTiles: 0.28 },
-  cavalry: { name: 'Кавалерия', hp: 45, speedTilesPerSec: 2.5, radiusTiles: 0.38 },
-  siege: { name: 'Осадное орудие', hp: 60, speedTilesPerSec: 0.4, radiusTiles: 0.42 },
+  infantry: { name: 'Пехота', shortName: 'Пехота', hp: 35, speedTilesPerSec: 1.0, radiusTiles: 0.3, cost: 10, buildTimeSec: 3 },
+  archer: { name: 'Лучники', shortName: 'Лучники', hp: 20, speedTilesPerSec: 0.8, radiusTiles: 0.28, cost: 25, buildTimeSec: 6 },
+  cavalry: { name: 'Кавалерия', shortName: 'Кавалерия', hp: 45, speedTilesPerSec: 2.5, radiusTiles: 0.38, cost: 40, buildTimeSec: 10 },
+  siege: { name: 'Осадное орудие', shortName: 'Осадное', hp: 60, speedTilesPerSec: 0.4, radiusTiles: 0.42, cost: 80, buildTimeSec: 20 },
 } as const satisfies Record<UnitType, UnitStats>;
+
+/** Порядок кнопок найма в HUD (спека §10.3). */
+export const UNIT_ORDER: readonly UnitType[] = ['infantry', 'archer', 'cavalry', 'siege'];
 
 export const UNIT_MOVEMENT = {
   separationStrength: 0.5,
+} as const;
+
+export const SELECTION = {
+  groupCount: 9,
+  /** Допуск клика по силуэту юнита (шеврон/осада шире базового радиуса). */
+  clickRadiusScale: 1.3,
+} as const;
+
+// --- Экономика и производство (спека §6) ---------------------------------------
+
+export const ECONOMY = {
+  startingGold: 60,
+  castleIncomePerSec: 5,
+  veinIncomePerSec: 10,
+  /** Радиус контроля жилы в клетках (от центра жилы до центра юнита). */
+  veinControlRadiusTiles: 2,
+  /** Период пересчёта контроля жил, сек. */
+  controlIntervalSec: 0.5,
+  armyLimit: 60,
+} as const;
+
+export const PRODUCTION = {
+  queueSize: 5,
+} as const;
+
+// --- HUD (спека §10.3) ---------------------------------------------------------
+
+export const HUD = {
+  topMargin: 12,
+  sideMargin: 12,
+  bottomMargin: 12,
+  panelPadding: 10,
+  panelRadius: 8,
+  panelBg: 'rgba(20, 17, 12, 0.86)',
+  panelBorder: 'rgba(245, 240, 225, 0.18)',
+  text: '#f5f0e1',
+  textMuted: 'rgba(245, 240, 225, 0.62)',
+  textDisabled: 'rgba(245, 240, 225, 0.3)',
+  accent: '#eab308',
+  buttonWidth: 124,
+  buttonHeight: 68,
+  buttonGap: 8,
+  buttonBg: '#2c251b',
+  buttonReadyBg: '#3a3022',
+  buttonDisabledBg: '#1d1913',
+  buttonBorder: '#6b5b45',
+  buttonDisabledBorder: 'rgba(107, 91, 69, 0.4)',
+  queueSlotWidth: 64,
+  queueSlotHeight: 44,
+  queueSlotGap: 6,
+  queueGap: 8,
+  goldPanelWidth: 196,
+  goldPanelHeight: 54,
+  timerPanelWidth: 112,
+  timerPanelHeight: 32,
+  selectionPanelWidth: 224,
+  selectionTitleHeightPx: 20,
+  selectionLineHeightPx: 18,
+  selectionHpRowPx: 20,
+  hintGap: 6,
+  titleFontPx: 15,
+  fontPx: 13,
+  smallFontPx: 11,
+  timerFontPx: 18,
+  iconSizePx: 20,
+  hpBarHeightPx: 8,
+  progressBarHeightPx: 5,
+  buttonCornerRadius: 6,
+  slotCornerRadius: 5,
 } as const;
 
 // --- Постройки (спека §5) -----------------------------------------------------

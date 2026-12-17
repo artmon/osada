@@ -1,0 +1,122 @@
+import { HUD, PRODUCTION, UNIT_ORDER } from './constants';
+import type { ScreenRect, UnitType } from './types';
+import type { World } from './world';
+
+export interface HudButton {
+  unitType: UnitType;
+  rect: ScreenRect;
+}
+
+export interface HudLayout {
+  goldPanel: ScreenRect;
+  timerPanel: ScreenRect;
+  recruitPanel: ScreenRect;
+  selectionPanel: ScreenRect;
+  buttons: HudButton[];
+  queueSlots: ScreenRect[];
+}
+
+/**
+ * Раскладка HUD по размерам вьюпорта (чистая функция, общая для рендера
+ * и hit-test ввода). Нижняя панель найма — по центру, панель выделения —
+ * справа, золото — слева сверху, таймер — сверху по центру.
+ */
+export function computeHudLayout(viewportWidth: number, viewportHeight: number): HudLayout {
+  const buttonCount = UNIT_ORDER.length;
+  const buttonsWidth = buttonCount * HUD.buttonWidth + (buttonCount - 1) * HUD.buttonGap;
+  const queueCount = PRODUCTION.queueSize;
+  const queueWidth = queueCount * HUD.queueSlotWidth + (queueCount - 1) * HUD.queueSlotGap;
+  const contentWidth = Math.max(buttonsWidth, queueWidth);
+  const recruitPanel: ScreenRect = {
+    x: Math.round((viewportWidth - contentWidth) / 2 - HUD.panelPadding),
+    y: Math.round(
+      viewportHeight - HUD.bottomMargin - HUD.panelPadding * 2 - HUD.queueSlotHeight - HUD.queueGap - HUD.buttonHeight,
+    ),
+    width: contentWidth + HUD.panelPadding * 2,
+    height: HUD.panelPadding * 2 + HUD.queueSlotHeight + HUD.queueGap + HUD.buttonHeight,
+  };
+
+  const queueStartX = recruitPanel.x + (recruitPanel.width - queueWidth) / 2;
+  const queueY = recruitPanel.y + HUD.panelPadding;
+  const queueSlots: ScreenRect[] = [];
+  for (let i = 0; i < queueCount; i++) {
+    queueSlots.push({
+      x: Math.round(queueStartX + i * (HUD.queueSlotWidth + HUD.queueSlotGap)),
+      y: queueY,
+      width: HUD.queueSlotWidth,
+      height: HUD.queueSlotHeight,
+    });
+  }
+
+  const buttonsStartX = recruitPanel.x + (recruitPanel.width - buttonsWidth) / 2;
+  const buttonsY = queueY + HUD.queueSlotHeight + HUD.queueGap;
+  const buttons: HudButton[] = UNIT_ORDER.map((unitType, i) => ({
+    unitType,
+    rect: {
+      x: Math.round(buttonsStartX + i * (HUD.buttonWidth + HUD.buttonGap)),
+      y: buttonsY,
+      width: HUD.buttonWidth,
+      height: HUD.buttonHeight,
+    },
+  }));
+
+  return {
+    goldPanel: {
+      x: HUD.sideMargin,
+      y: HUD.topMargin,
+      width: HUD.goldPanelWidth,
+      height: HUD.goldPanelHeight,
+    },
+    timerPanel: {
+      x: Math.round((viewportWidth - HUD.timerPanelWidth) / 2),
+      y: HUD.topMargin,
+      width: HUD.timerPanelWidth,
+      height: HUD.timerPanelHeight,
+    },
+    recruitPanel,
+    selectionPanel: {
+      x: viewportWidth - HUD.sideMargin - HUD.selectionPanelWidth,
+      y: HUD.topMargin,
+      width: HUD.selectionPanelWidth,
+      height: 0,
+    },
+    buttons,
+    queueSlots,
+  };
+}
+
+export interface SelectionPanelMetrics {
+  lines: number;
+  /** Смещение от верха панели до первой строки под заголовком. */
+  linesTop: number;
+  /** Смещение от верха панели до полосы HP (ниже текстовых строк). */
+  barY: number;
+  height: number;
+}
+
+/** Единая раскладка панели выделения: заголовок, строки текста, затем полоса HP. */
+export function selectionPanelMetrics(typeCount: number): SelectionPanelMetrics {
+  const lines = typeCount + 1;
+  const linesTop = HUD.panelPadding + HUD.selectionTitleHeightPx;
+  const barY =
+    linesTop +
+    lines * HUD.selectionLineHeightPx +
+    Math.round((HUD.selectionHpRowPx - HUD.hpBarHeightPx) / 2);
+  const height = linesTop + lines * HUD.selectionLineHeightPx + HUD.selectionHpRowPx + HUD.panelPadding;
+  return { lines, linesTop, barY, height };
+}
+
+/**
+ * Высота панели выделения по фактическим живым выделенным юнитам:
+ * 0 — панель не рисуется (нет выделенных/все погибли).
+ * Одна строка на каждый тип + строка состояния/суммарного HP.
+ */
+export function selectionPanelHeight(world: World, selectedIds: ReadonlySet<number>): number {
+  if (selectedIds.size === 0) return 0;
+  const types = new Set<UnitType>();
+  for (const unit of world.units) {
+    if (unit.owner === 'player' && unit.hp > 0 && selectedIds.has(unit.id)) types.add(unit.type);
+  }
+  if (types.size === 0) return 0;
+  return selectionPanelMetrics(types.size).height;
+}

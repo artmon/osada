@@ -1,8 +1,11 @@
 import { Camera } from './camera/camera';
 import { CAMERA, SIMULATION, WORLD } from './game/constants';
+import { computeHudLayout, selectionPanelHeight } from './game/hud';
 import { createMap } from './game/map';
 import type { Command } from './game/types';
-import { applyCommand, createWorld, spawnDebugUnits, updateWorld } from './game/world';
+import { applyCommand, createWorld, updateWorld } from './game/world';
+import { HudInput } from './input/hud';
+import { isPointInHud } from './input/hudHit';
 import { Keyboard } from './input/keyboard';
 import { Mouse } from './input/mouse';
 import { Selection } from './input/selection';
@@ -36,16 +39,30 @@ const keyboard = new Keyboard(window);
 const mouse = new Mouse(canvas);
 const map = createMap();
 const world = createWorld(map);
-spawnDebugUnits(world);
 const renderer = new Renderer(map);
 const pendingCommands: Command[] = [];
-const selection = new Selection(canvas, keyboard, camera, () => world, (command) => {
+const emit = (command: Command): void => {
   pendingCommands.push(command);
-});
+};
 
 let dpr = 1;
 let viewportWidth = 1;
 let viewportHeight = 1;
+let hudLayout = computeHudLayout(viewportWidth, viewportHeight);
+
+const hudInput = new HudInput(canvas, () => hudLayout, emit);
+const selection = new Selection(
+  canvas,
+  keyboard,
+  camera,
+  () => world,
+  emit,
+  (x, y) => isPointInHud(hudLayout, x, y, selectionPanelHeight(world, selection.selectedIds)),
+);
+window.addEventListener('pagehide', () => {
+  hudInput.destroy();
+  selection.destroy();
+});
 
 function resize(): void {
   dpr = Math.max(1, window.devicePixelRatio || 1);
@@ -54,6 +71,7 @@ function resize(): void {
   canvas.width = Math.round(viewportWidth * dpr);
   canvas.height = Math.round(viewportHeight * dpr);
   camera.setViewport(viewportWidth, viewportHeight);
+  hudLayout = computeHudLayout(viewportWidth, viewportHeight);
 }
 resize();
 window.addEventListener('resize', resize);
@@ -112,6 +130,7 @@ function render(): void {
     world,
     selection.selectedIds,
     selection.dragRect,
+    hudLayout,
   );
 }
 
