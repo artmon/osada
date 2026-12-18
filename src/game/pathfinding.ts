@@ -238,6 +238,11 @@ export class FlowFieldCache {
     return this.entries.length;
   }
 
+  /** Сбросить кэш (например, после разрушения постройки изменился набор препятствий). */
+  clear(): void {
+    this.entries.length = 0;
+  }
+
   get(target: TilePoint, blocked?: ReadonlySet<number>): FlowField {
     for (let i = 0; i < this.entries.length; i++) {
       const entry = this.entries[i];

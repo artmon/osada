@@ -38,9 +38,10 @@ const camera = new Camera({
 const keyboard = new Keyboard(window);
 const mouse = new Mouse(canvas);
 const map = createMap();
-const world = createWorld(map);
+let world = createWorld(map);
 const renderer = new Renderer(map);
 const pendingCommands: Command[] = [];
+let accumulator = 0;
 const emit = (command: Command): void => {
   pendingCommands.push(command);
 };
@@ -50,14 +51,29 @@ let viewportWidth = 1;
 let viewportHeight = 1;
 let hudLayout = computeHudLayout(viewportWidth, viewportHeight);
 
-const hudInput = new HudInput(canvas, () => hudLayout, emit);
+let swallowCanvasClick = false;
+const restartMatch = (): void => {
+  world = createWorld(map);
+  pendingCommands.length = 0;
+  accumulator = 0;
+  selection.clear();
+  swallowCanvasClick = true;
+  window.setTimeout(() => {
+    swallowCanvasClick = false;
+  }, 0);
+};
+
+const hudInput = new HudInput(canvas, () => hudLayout, () => world, emit, restartMatch);
 const selection = new Selection(
   canvas,
   keyboard,
   camera,
   () => world,
   emit,
-  (x, y) => isPointInHud(hudLayout, x, y, selectionPanelHeight(world, selection.selectedIds)),
+  (x, y) =>
+    swallowCanvasClick ||
+    world.outcome !== 'playing' ||
+    isPointInHud(hudLayout, x, y, selectionPanelHeight(world, selection.selectedIds)),
 );
 window.addEventListener('pagehide', () => {
   hudInput.destroy();
@@ -131,11 +147,12 @@ function render(): void {
     selection.selectedIds,
     selection.dragRect,
     hudLayout,
+    selection.isAttackMoveArmed,
   );
+  canvas.style.cursor = selection.isAttackMoveArmed ? 'crosshair' : 'default';
 }
 
 let lastTime = performance.now();
-let accumulator = 0;
 function frame(now: number): void {
   const dt = Math.min(0.1, Math.max(0, (now - lastTime) / 1000));
   lastTime = now;

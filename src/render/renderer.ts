@@ -1,5 +1,5 @@
 import type { Camera } from '../camera/camera';
-import { COLORS, RENDER, WORLD } from '../game/constants';
+import { COLORS, COMBAT, RENDER, WORLD } from '../game/constants';
 import type { HudLayout } from '../game/hud';
 import type { GameMap } from '../game/map';
 import type { Building, ScreenRect, Vein } from '../game/types';
@@ -29,6 +29,7 @@ export class Renderer {
     selectedIds: ReadonlySet<number>,
     dragRect: ScreenRect | null,
     hudLayout: HudLayout,
+    attackMoveMode = false,
   ): void {
     ctx.fillStyle = COLORS.outside;
     ctx.fillRect(0, 0, viewportWidth, viewportHeight);
@@ -44,6 +45,8 @@ export class Renderer {
       this.drawBuilding(ctx, camera, building, visible, zoom);
     }
 
+    this.drawDeathFades(ctx, camera, world, visible);
+    this.drawAttackLines(ctx, camera, world, visible);
     this.unitsLayer.draw(ctx, camera, world.units, selectedIds);
 
     if (dragRect && (dragRect.width > 0 || dragRect.height > 0)) {
@@ -60,7 +63,68 @@ export class Renderer {
     ctx.lineWidth = RENDER.borderWidth;
     ctx.strokeRect(topLeft.x, topLeft.y, bottomRight.x - topLeft.x, bottomRight.y - topLeft.y);
 
-    this.hudLayer.draw(ctx, viewportWidth, hudLayout, world, selectedIds);
+    this.hudLayer.draw(ctx, viewportWidth, viewportHeight, hudLayout, world, selectedIds, attackMoveMode);
+  }
+
+  private drawDeathFades(
+    ctx: CanvasRenderingContext2D,
+    camera: Camera,
+    world: World,
+    visible: { x: number; y: number; width: number; height: number },
+  ): void {
+    if (world.fades.length === 0) return;
+    const zoom = camera.currentZoom;
+    for (const fade of world.fades) {
+      if (
+        fade.x + fade.radius < visible.x ||
+        fade.x - fade.radius > visible.x + visible.width ||
+        fade.y + fade.radius < visible.y ||
+        fade.y - fade.radius > visible.y + visible.height
+      ) {
+        continue;
+      }
+      const alpha = Math.max(0, Math.min(1, fade.ttl / RENDER.deathFadeSec));
+      if (alpha <= 0) continue;
+      ctx.globalAlpha = alpha * RENDER.deathFadeAlpha;
+      ctx.fillStyle = COLORS.teams[fade.owner];
+      ctx.beginPath();
+      ctx.arc(camera.screenX(fade.x), camera.screenY(fade.y), fade.radius * zoom, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  private drawAttackLines(
+    ctx: CanvasRenderingContext2D,
+    camera: Camera,
+    world: World,
+    visible: { x: number; y: number; width: number; height: number },
+  ): void {
+    const zoom = camera.currentZoom;
+    for (const unit of world.units) {
+      if (unit.attackFlashTtl <= 0) continue;
+      const x = unit.x;
+      const y = unit.y;
+      const tx = unit.attackFlashX;
+      const ty = unit.attackFlashY;
+      if (
+        Math.max(x, tx) < visible.x ||
+        Math.min(x, tx) > visible.x + visible.width ||
+        Math.max(y, ty) < visible.y ||
+        Math.min(y, ty) > visible.y + visible.height
+      ) {
+        continue;
+      }
+      ctx.globalAlpha =
+        Math.min(1, unit.attackFlashTtl / COMBAT.attackFlashSec) * RENDER.attackLineAlpha;
+      ctx.strokeStyle = COLORS.attackFlash;
+      ctx.lineWidth = RENDER.attackLineWidthPx * zoom;
+      ctx.beginPath();
+      ctx.moveTo(camera.screenX(x), camera.screenY(y));
+      ctx.lineTo(camera.screenX(tx), camera.screenY(ty));
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
   }
 
   private drawVein(
@@ -138,6 +202,7 @@ export class Renderer {
       for (let i = 0; i < count; i++) {
         ctx.fillRect(sx + i * crenel * 2, sy - crenel * 0.7, crenel, crenel * 0.9);
       }
+      this.drawBuildingHpBar(ctx, camera, building, left, top, width);
       return;
     }
 
@@ -155,6 +220,7 @@ export class Renderer {
       ctx.lineTo(tx + towerWidth * 1.15, towerTop);
       ctx.closePath();
       ctx.fill();
+      this.drawBuildingHpBar(ctx, camera, building, left, top, width);
       return;
     }
 
@@ -166,5 +232,32 @@ export class Renderer {
     ctx.strokeRect(sx, sy, sw, sh);
     ctx.fillStyle = team;
     ctx.fillRect(sx, sy + sh - Math.max(2, 3 * zoom), sw, Math.max(2, 3 * zoom));
+
+    this.drawBuildingHpBar(ctx, camera, building, left, top, width);
+  }
+
+  private drawBuildingHpBar(
+    ctx: CanvasRenderingContext2D,
+    camera: Camera,
+    building: Building,
+    left: number,
+    top: number,
+    width: number,
+  ): void {
+    if (building.hp >= building.maxHp) return;
+    const ratio = Math.max(0, Math.min(1, building.hp / building.maxHp));
+    const barWidth = RENDER.buildingHpBarWidthPx;
+    const barHeight = RENDER.buildingHpBarHeightPx;
+    const x = camera.screenX(left + width / 2) - barWidth / 2;
+    const y = camera.screenY(top) - RENDER.buildingHpBarOffsetPx;
+    ctx.fillStyle = COLORS.hpBar.background;
+    ctx.fillRect(x - 1, y - 1, barWidth + 2, barHeight + 2);
+    ctx.fillStyle =
+      ratio > RENDER.hpMediumRatio
+        ? COLORS.hpBar.high
+        : ratio > RENDER.hpLowRatio
+          ? COLORS.hpBar.medium
+          : COLORS.hpBar.low;
+    ctx.fillRect(x, y, barWidth * ratio, barHeight);
   }
 }

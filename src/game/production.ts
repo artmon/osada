@@ -50,7 +50,9 @@ export function canQueueRecruit(world: World, owner: PlayerId, unitType: UnitTyp
 /** Поставить заказ в очередь найма (стоимость списывается сразу). */
 export function queueRecruit(world: World, owner: PlayerId, unitType: UnitType): boolean {
   if (!canQueueRecruit(world, owner, unitType)) return false;
-  world.gold[owner] -= UNITS[unitType].cost;
+  const cost = UNITS[unitType].cost;
+  world.gold[owner] -= cost;
+  if (owner === 'player') world.stats.goldSpent += cost;
   world.queues[owner].orders.push(unitType);
   return true;
 }
@@ -60,7 +62,9 @@ export function cancelRecruit(world: World, owner: PlayerId, slotIndex: number):
   const queue = world.queues[owner];
   if (slotIndex <= 0 || slotIndex >= queue.orders.length) return false;
   const [unitType] = queue.orders.splice(slotIndex, 1);
-  world.gold[owner] += UNITS[unitType].cost;
+  const cost = UNITS[unitType].cost;
+  world.gold[owner] += cost;
+  if (owner === 'player') world.stats.goldSpent = Math.max(0, world.stats.goldSpent - cost);
   return true;
 }
 
@@ -93,6 +97,7 @@ export function updateProduction(world: World, dt: number): void {
     }
     const cell = pickGateCell(world, owner);
     spawnUnit(world, owner, unitType, cell.col, cell.row);
+    if (owner === 'player') world.stats.produced++;
     queue.orders.shift();
     queue.progressSec = 0;
     queue.waitingForSlot = false;

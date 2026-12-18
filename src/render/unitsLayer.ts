@@ -61,10 +61,11 @@ export class UnitsLayer {
           ctx.rect(sx - radius * 0.15, sy - radius * 0.22, radius * 1.25, radius * 0.44);
           break;
       }
+      const flashing = unit.attackFlashTtl > 0;
       ctx.fillStyle = color;
       ctx.fill();
-      ctx.lineWidth = selected ? RENDER.unitOutlinePx : 1;
-      ctx.strokeStyle = selected ? COLORS.selection : COLORS.unitOutline;
+      ctx.lineWidth = selected || flashing ? RENDER.unitOutlinePx : 1;
+      ctx.strokeStyle = selected ? COLORS.selection : flashing ? COLORS.attackFlash : COLORS.unitOutline;
       ctx.stroke();
 
       if (selected || unit.hp < unit.maxHp) {

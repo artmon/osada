@@ -6,6 +6,29 @@ import type { Keyboard } from './keyboard';
 
 const GROUP_COUNT = SELECTION.groupCount;
 
+/** Ближайший вражеский юнит под мировой точкой (ПКМ — атака цели). */
+export function pickEnemyUnitAt(
+  units: readonly Unit[],
+  owner: 'player' | 'ai',
+  worldX: number,
+  worldY: number,
+): Unit | null {
+  let best: Unit | null = null;
+  let bestDistSq = Infinity;
+  for (const unit of units) {
+    if (unit.owner === owner || unit.hp <= 0) continue;
+    const radius = UNITS[unit.type].radiusTiles * WORLD.tileSize * SELECTION.clickRadiusScale;
+    const dx = unit.x - worldX;
+    const dy = unit.y - worldY;
+    const distSq = dx * dx + dy * dy;
+    if (distSq <= radius * radius && distSq < bestDistSq) {
+      best = unit;
+      bestDistSq = distSq;
+    }
+  }
+  return best;
+}
+
 /** Ближайший свой юнит под мировой точкой (клик). */
 export function pickPlayerUnitAt(units: readonly Unit[], worldX: number, worldY: number): Unit | null {
   let best: Unit | null = null;
@@ -60,12 +83,14 @@ interface Point {
 /**
  * Выделение и приказы игрока (спека §10.1–10.2):
  * рамка ЛКМ / Shift-добавление / Esc / Ctrl+A / отряды Ctrl+1–9 и 1–9,
- * ПКМ — движение, S — стоп. Все клавиши — по event.code.
+ * ПКМ — движение или атака цели, A + ЛКМ — атака-движение, S — стоп.
+ * Все клавиши — по event.code.
  */
 export class Selection {
   private readonly selected = new Set<number>();
   private dragStart: Point | null = null;
   private dragCurrent: Point | null = null;
+  private attackMoveArmed = false;
   private readonly groups: Array<Set<number>> = Array.from({ length: GROUP_COUNT }, () => new Set<number>());
   private readonly unsubscribeKey: () => void;
 
@@ -85,6 +110,19 @@ export class Selection {
 
   get selectedIds(): ReadonlySet<number> {
     return this.selected;
+  }
+
+  get isAttackMoveArmed(): boolean {
+    return this.attackMoveArmed;
+  }
+
+  /** Сбросить выделение, отряды и режим атаки-движения (например, при рестарте). */
+  clear(): void {
+    this.selected.clear();
+    for (const group of this.groups) group.clear();
+    this.dragStart = null;
+    this.dragCurrent = null;
+    this.attackMoveArmed = false;
   }
 
   get dragRect(): ScreenRect | null {
@@ -120,15 +158,25 @@ export class Selection {
   }
 
   private readonly onMouseDown = (e: MouseEvent): void => {
+    if (this.getWorld().outcome !== 'playing') return;
     const p = this.point(e);
-    if (this.isHudPoint(p.x, p.y)) return;
+    if (this.isHudPoint(p.x, p.y)) {
+      if (e.button === 0) this.attackMoveArmed = false;
+      return;
+    }
     if (e.button === 0) {
       e.preventDefault();
+      if (this.attackMoveArmed) {
+        this.attackMoveArmed = false;
+        this.issueAttackMove(e);
+        return;
+      }
       this.dragStart = p;
       this.dragCurrent = p;
     } else if (e.button === 2) {
       e.preventDefault();
-      this.issueMove(e);
+      this.attackMoveArmed = false;
+      this.issueRightClick(e);
     }
   };
 
@@ -169,9 +217,7 @@ export class Selection {
     for (const id of ids) this.selected.add(id);
   };
 
-  private issueMove(e: MouseEvent): void {
-    if (this.selected.size === 0) return;
-    const screen = this.point(e);
+  private worldPointAtScreen(screen: Point): { x: number; y: number } | null {
     const worldPoint = this.camera.screenToWorld(screen.x, screen.y);
     if (
       worldPoint.x < 0 ||
@@ -179,16 +225,48 @@ export class Selection {
       worldPoint.x >= WORLD.width ||
       worldPoint.y >= WORLD.height
     ) {
-      return;
+      return null;
     }
+    return worldPoint;
+  }
+
+  private issueAttackMove(e: MouseEvent): void {
+    if (this.selected.size === 0) return;
+    const worldPoint = this.worldPointAtScreen(this.point(e));
+    if (!worldPoint) return;
     const col = Math.floor(worldPoint.x / WORLD.tileSize);
     const row = Math.floor(worldPoint.y / WORLD.tileSize);
     const world = this.getWorld();
     if (veinAtTile(world, col, row)) return;
-    const building = buildingAtTile(world, col, row);
-    if (building && building.owner === 'player') return;
     const unitIds = this.alivePlayerSelectedIds(world);
     if (unitIds.length === 0) return;
+    this.emit({ type: 'attackMove', player: 'player', unitIds, col, row });
+  }
+
+  private issueRightClick(e: MouseEvent): void {
+    if (this.selected.size === 0) return;
+    const worldPoint = this.worldPointAtScreen(this.point(e));
+    if (!worldPoint) return;
+    const world = this.getWorld();
+    const unitIds = this.alivePlayerSelectedIds(world);
+    if (unitIds.length === 0) return;
+
+    // ПКМ по вражескому юниту — атака конкретной цели.
+    const enemyUnit = pickEnemyUnitAt(world.units, 'player', worldPoint.x, worldPoint.y);
+    if (enemyUnit) {
+      this.emit({ type: 'attackTarget', player: 'player', unitIds, targetId: enemyUnit.id });
+      return;
+    }
+
+    const col = Math.floor(worldPoint.x / WORLD.tileSize);
+    const row = Math.floor(worldPoint.y / WORLD.tileSize);
+    if (veinAtTile(world, col, row)) return;
+    const building = buildingAtTile(world, col, row);
+    if (building) {
+      if (building.owner === 'player') return;
+      this.emit({ type: 'attackTarget', player: 'player', unitIds, targetId: building.id });
+      return;
+    }
     this.emit({ type: 'move', player: 'player', unitIds, col, row });
   }
 
@@ -200,10 +278,12 @@ export class Selection {
       this.selected.clear();
       this.dragStart = null;
       this.dragCurrent = null;
+      this.attackMoveArmed = false;
       return;
     }
 
     const world = this.getWorld();
+    if (world.outcome !== 'playing') return;
 
     if (e.code === 'KeyA' && ctrl) {
       e.preventDefault();
@@ -214,7 +294,13 @@ export class Selection {
       return;
     }
 
+    if (e.code === 'KeyA' && !ctrl && !e.altKey && !e.metaKey) {
+      if (this.alivePlayerSelectedIds(world).length > 0) this.attackMoveArmed = true;
+      return;
+    }
+
     if (e.code === 'KeyS' && !ctrl && !e.altKey) {
+      this.attackMoveArmed = false;
       const unitIds = this.alivePlayerSelectedIds(world);
       if (unitIds.length > 0) this.emit({ type: 'stop', player: 'player', unitIds });
       return;

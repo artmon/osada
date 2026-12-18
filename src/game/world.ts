@@ -1,9 +1,22 @@
+import { entityHp, entityOwner, findEntity, resetCombatOrders, updateCombat } from './combat';
 import { BUILDINGS, ECONOMY, MAP_LAYOUT, PATHFINDING, type Rect } from './constants';
 import { recomputeControl, updateEconomy } from './economy';
 import { nearestWalkable, tileIndex, type GameMap } from './map';
 import { FlowFieldCache } from './pathfinding';
 import { cancelRecruit, createQueue, queueRecruit, updateProduction } from './production';
-import type { Building, BuildingKind, Command, PlayerId, ProductionQueue, Unit, Vein } from './types';
+import { surrender } from './simulation';
+import type {
+  Building,
+  BuildingKind,
+  Command,
+  DeathFade,
+  MatchStats,
+  Outcome,
+  PlayerId,
+  ProductionQueue,
+  Unit,
+  Vein,
+} from './types';
 import { updateUnits } from './units';
 
 export { spawnUnit } from './units';
@@ -29,6 +42,13 @@ export interface World {
   incomePerSec: Record<PlayerId, number>;
   queues: Record<PlayerId, ProductionQueue>;
   controlTimer: number;
+  outcome: Outcome;
+  /** Время партии в момент завершения (сек), null пока игра идёт. */
+  outcomeAtSec: number | null;
+  /** Статистика игрока для экрана исхода. */
+  stats: MatchStats;
+  /** Затухание погибших сущностей (только для отрисовки). */
+  fades: DeathFade[];
 }
 
 export function createWorld(map: GameMap): World {
@@ -45,6 +65,10 @@ export function createWorld(map: GameMap): World {
     incomePerSec: { player: 0, ai: 0 },
     queues: { player: createQueue(), ai: createQueue() },
     controlTimer: ECONOMY.controlIntervalSec,
+    outcome: 'playing',
+    outcomeAtSec: null,
+    stats: { produced: 0, lost: 0, goldSpent: 0 },
+    fades: [],
   };
 
   addBase(world, 'player', MAP_LAYOUT.bases.player);
@@ -142,12 +166,24 @@ function findUnit(world: World, id: number): Unit | undefined {
   return undefined;
 }
 
+function isAlive(unit: Unit): boolean {
+  return unit.hp > 0;
+}
+
 /** Применить приказ на тике симуляции: валидация владельца и цели. */
 export function applyCommand(world: World, command: Command): void {
+  if (command.type === 'surrender') {
+    surrender(world, command.player);
+    return;
+  }
+  if (world.outcome !== 'playing') return;
+
   if (command.type === 'stop') {
     for (const id of command.unitIds) {
       const unit = findUnit(world, id);
-      if (unit && unit.owner === command.player) unit.destination = null;
+      if (!unit || unit.owner !== command.player || !isAlive(unit)) continue;
+      unit.destination = null;
+      resetCombatOrders(unit);
     }
     return;
   }
@@ -162,6 +198,19 @@ export function applyCommand(world: World, command: Command): void {
     return;
   }
 
+  if (command.type === 'attackTarget') {
+    const target = findEntity(world, command.targetId);
+    if (!target || entityOwner(target) === command.player || entityHp(target) <= 0) return;
+    for (const id of command.unitIds) {
+      const unit = findUnit(world, id);
+      if (!unit || unit.owner !== command.player || !isAlive(unit)) continue;
+      unit.destination = null;
+      resetCombatOrders(unit);
+      unit.attackTargetId = command.targetId;
+    }
+    return;
+  }
+
   if (command.unitIds.length === 0) return;
   if (command.col < 0 || command.row < 0 || command.col >= world.map.cols || command.row >= world.map.rows) return;
   if (veinAtTile(world, command.col, command.row)) return;
@@ -170,14 +219,33 @@ export function applyCommand(world: World, command: Command): void {
   if (!target) return;
   for (const id of command.unitIds) {
     const unit = findUnit(world, id);
-    if (!unit || unit.owner !== command.player) continue;
+    if (!unit || unit.owner !== command.player || !isAlive(unit)) continue;
     unit.destination = { col: target.col, row: target.row };
+    resetCombatOrders(unit);
+    if (command.type === 'attackMove') {
+      unit.attackMove = true;
+      unit.attackMoveDestination = { col: target.col, row: target.row };
+    }
+  }
+}
+
+function decayFades(world: World, dt: number): void {
+  for (let i = world.fades.length - 1; i >= 0; i--) {
+    world.fades[i].ttl -= dt;
+    if (world.fades[i].ttl <= 0) world.fades.splice(i, 1);
   }
 }
 
 export function updateWorld(world: World, dt: number): void {
+  decayFades(world, dt);
+  if (world.outcome !== 'playing') return;
   updateUnits(world, dt);
+  updateCombat(world, dt);
+  if (world.outcome !== 'playing') return;
   updateEconomy(world, dt);
   updateProduction(world, dt);
+  for (const unit of world.units) {
+    unit.attackFlashTtl = Math.max(0, unit.attackFlashTtl - dt);
+  }
   world.timeSec += dt;
 }

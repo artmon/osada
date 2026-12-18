@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { CAMERA, WORLD } from '../src/game/constants';
 import type { Unit } from '../src/game/types';
 import { normalizeWheelDelta } from '../src/input/mouse';
-import { pickPlayerUnitAt, selectPlayerUnitIdsInRect } from '../src/input/selection';
+import { pickEnemyUnitAt, pickPlayerUnitAt, selectPlayerUnitIdsInRect } from '../src/input/selection';
 
 describe('Нормализация колеса мыши', () => {
   it('пиксельный режим (Chrome) не меняет дельту', () => {
@@ -29,6 +29,17 @@ function makeUnit(id: number, owner: Unit['owner'], type: Unit['type'], col: num
     hp: 10,
     maxHp: 10,
     destination: null,
+    attackTargetId: null,
+    attackMove: false,
+    attackMoveDestination: null,
+    autoTargetId: null,
+    attackFlashTtl: 0,
+    attackFlashX: 0,
+    attackFlashY: 0,
+    usePath: false,
+    path: null,
+    pathIndex: 0,
+    pathGoal: null,
   };
 }
 
@@ -49,6 +60,16 @@ describe('Выделение юнитов', () => {
     expect(pickPlayerUnitAt([units[2]], units[2].x, units[2].y)).toBeNull();
     // Вне радиуса — null.
     expect(pickPlayerUnitAt(units, target.x + 100, target.y + 100)).toBeNull();
+  });
+
+  it('pickEnemyUnitAt выбирает только вражеского живого юнита в радиусе клика', () => {
+    const enemy = units[2];
+    expect(pickEnemyUnitAt(units, 'player', enemy.x, enemy.y)?.id).toBe(3);
+    // Свой юнит в той же точке не выбирается как враг.
+    expect(pickEnemyUnitAt(units, 'ai', enemy.x, enemy.y)?.id).toBe(1);
+    expect(pickEnemyUnitAt(units, 'ai', enemy.x + 100, enemy.y + 100)).toBeNull();
+    const dead = { ...enemy, hp: 0 };
+    expect(pickEnemyUnitAt([dead], 'player', dead.x, dead.y)).toBeNull();
   });
 
   it('рамка выбирает своих юнитов по центру в прямоугольнике (включая границы)', () => {

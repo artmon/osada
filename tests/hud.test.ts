@@ -3,7 +3,7 @@ import { HUD, PRODUCTION, UNIT_ORDER } from '../src/game/constants';
 import { computeHudLayout, selectionPanelHeight, selectionPanelMetrics } from '../src/game/hud';
 import { createMap } from '../src/game/map';
 import { createWorld, spawnUnit } from '../src/game/world';
-import { hitHudButton, hitQueueSlot, isPointInHud } from '../src/input/hudHit';
+import { hitHudButton, hitQueueSlot, hitRestartButton, hitSurrenderButton, isPointInHud } from '../src/input/hudHit';
 
 describe('Раскладка и hit-test HUD', () => {
   const W = 1280;
@@ -48,6 +48,28 @@ describe('Раскладка и hit-test HUD', () => {
     }
     expect(layout.goldPanel.width).toBe(HUD.goldPanelWidth);
     expect(layout.timerPanel.x + layout.timerPanel.width / 2).toBeCloseTo(W / 2, 0);
+  });
+
+  it('кнопка «Сдаться» и экран исхода расположены внутри вьюпорта и попадают в hit-test', () => {
+    const s = layout.surrenderButton;
+    expect(s.x + s.width).toBeLessThanOrEqual(W);
+    expect(s.y).toBeGreaterThanOrEqual(0);
+    expect(hitSurrenderButton(layout, s.x + s.width / 2, s.y + s.height / 2)).toBe(true);
+    expect(hitSurrenderButton(layout, W / 2, HEIGHT / 2)).toBe(false);
+    expect(isPointInHud(layout, s.x + 1, s.y + 1, 0)).toBe(true);
+
+    const p = layout.outcomePanel;
+    expect(p.x + p.width / 2).toBeCloseTo(W / 2, 0);
+    expect(p.y + p.height / 2).toBeCloseTo(HEIGHT / 2, 0);
+    const b = layout.restartButton;
+    expect(b.x).toBeGreaterThanOrEqual(p.x);
+    expect(b.y).toBeGreaterThanOrEqual(p.y);
+    expect(b.x + b.width).toBeLessThanOrEqual(p.x + p.width);
+    expect(b.y + b.height).toBeLessThanOrEqual(p.y + p.height);
+    expect(hitRestartButton(layout, b.x + b.width / 2, b.y + b.height / 2)).toBe(true);
+    expect(hitRestartButton(layout, p.x + 2, p.y + 2)).toBe(false);
+    // Панель выделения не перекрывает кнопку «Сдаться».
+    expect(layout.selectionPanel.y).toBeGreaterThanOrEqual(s.y + s.height);
   });
 
   it('hitHudButton/hitQueueSlot находят элемент по центру и null/ -1 мимо', () => {

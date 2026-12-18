@@ -10,6 +10,9 @@ export interface HudButton {
 export interface HudLayout {
   goldPanel: ScreenRect;
   timerPanel: ScreenRect;
+  surrenderButton: ScreenRect;
+  outcomePanel: ScreenRect;
+  restartButton: ScreenRect;
   recruitPanel: ScreenRect;
   selectionPanel: ScreenRect;
   buttons: HudButton[];
@@ -60,6 +63,35 @@ export function computeHudLayout(viewportWidth: number, viewportHeight: number):
     },
   }));
 
+  const surrenderButton: ScreenRect = {
+    x: viewportWidth - HUD.sideMargin - HUD.surrenderButtonWidth,
+    y: HUD.topMargin,
+    width: HUD.surrenderButtonWidth,
+    height: HUD.topButtonHeight,
+  };
+
+  const outcomeWidth = Math.max(
+    0,
+    Math.min(HUD.outcomePanelWidth, viewportWidth - HUD.sideMargin * 2),
+  );
+  const outcomeHeight = Math.max(0, Math.min(HUD.outcomePanelHeight, viewportHeight));
+  const outcomePanel: ScreenRect = {
+    x: Math.round((viewportWidth - outcomeWidth) / 2),
+    y: Math.max(0, Math.round((viewportHeight - outcomeHeight) / 2)),
+    width: outcomeWidth,
+    height: outcomeHeight,
+  };
+  const restartWidth = Math.max(
+    0,
+    Math.min(HUD.outcomeButtonWidth, outcomePanel.width - HUD.panelPadding * 2),
+  );
+  const restartButton: ScreenRect = {
+    x: Math.round(outcomePanel.x + (outcomePanel.width - restartWidth) / 2),
+    y: outcomePanel.y + outcomePanel.height - HUD.panelPadding - HUD.outcomeButtonHeight,
+    width: restartWidth,
+    height: HUD.outcomeButtonHeight,
+  };
+
   return {
     goldPanel: {
       x: HUD.sideMargin,
@@ -73,10 +105,13 @@ export function computeHudLayout(viewportWidth: number, viewportHeight: number):
       width: HUD.timerPanelWidth,
       height: HUD.timerPanelHeight,
     },
+    surrenderButton,
+    outcomePanel,
+    restartButton,
     recruitPanel,
     selectionPanel: {
       x: viewportWidth - HUD.sideMargin - HUD.selectionPanelWidth,
-      y: HUD.topMargin,
+      y: HUD.topMargin + HUD.topButtonHeight + HUD.topButtonGap,
       width: HUD.selectionPanelWidth,
       height: 0,
     },

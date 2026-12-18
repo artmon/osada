@@ -12,6 +12,14 @@ export function hitHudButton(layout: HudLayout, x: number, y: number): HudButton
   return null;
 }
 
+export function hitSurrenderButton(layout: HudLayout, x: number, y: number): boolean {
+  return pointInRect(x, y, layout.surrenderButton);
+}
+
+export function hitRestartButton(layout: HudLayout, x: number, y: number): boolean {
+  return pointInRect(x, y, layout.restartButton);
+}
+
 export function hitQueueSlot(layout: HudLayout, x: number, y: number): number {
   for (let i = 0; i < layout.queueSlots.length; i++) {
     if (pointInRect(x, y, layout.queueSlots[i])) return i;
@@ -26,6 +34,7 @@ export function hitQueueSlot(layout: HudLayout, x: number, y: number): number {
 export function isPointInHud(layout: HudLayout, x: number, y: number, selectionHeight: number): boolean {
   if (pointInRect(x, y, layout.goldPanel)) return true;
   if (pointInRect(x, y, layout.timerPanel)) return true;
+  if (pointInRect(x, y, layout.surrenderButton)) return true;
   if (pointInRect(x, y, layout.recruitPanel)) return true;
   if (selectionHeight > 0) {
     const rect: ScreenRect = { ...layout.selectionPanel, height: selectionHeight };

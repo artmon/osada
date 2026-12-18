@@ -86,23 +86,112 @@ function hpColor(ratio: number): string {
 }
 
 function unitStateText(unit: Unit): string {
-  return unit.destination ? 'движется' : 'бездействует';
+  if (unit.attackTargetId !== null || unit.autoTargetId !== null) return 'атакует';
+  if (unit.destination !== null) return 'движется';
+  return 'бездействует';
 }
 
-/** HUD этапа 3: золото и доход, таймер, найм, очередь, панель выделения, подсказка. */
+/** HUD: золото и доход, таймер, найм, очередь, выделение, сдача и экран исхода. */
 export class HudLayer {
   draw(
     ctx: CanvasRenderingContext2D,
     viewportWidth: number,
+    viewportHeight: number,
     layout: HudLayout,
     world: World,
     selectedIds: ReadonlySet<number>,
+    attackMoveMode: boolean,
   ): void {
     this.drawGold(ctx, layout.goldPanel, world);
     this.drawTimer(ctx, layout.timerPanel, world.timeSec);
     this.drawRecruitPanel(ctx, layout, world);
-    this.drawHint(ctx, viewportWidth, layout);
+    this.drawSurrenderButton(ctx, layout.surrenderButton);
+    this.drawHint(ctx, layout, attackMoveMode);
     if (selectedIds.size > 0) this.drawSelectionPanel(ctx, layout.selectionPanel, world, selectedIds);
+    if (world.outcome !== 'playing') {
+      this.drawOutcome(ctx, viewportWidth, viewportHeight, layout, world);
+    }
+  }
+
+  private drawSurrenderButton(ctx: CanvasRenderingContext2D, rect: ScreenRect): void {
+    roundRectPath(ctx, rect.x, rect.y, rect.width, rect.height, HUD.buttonCornerRadius);
+    ctx.fillStyle = HUD.buttonBg;
+    ctx.fill();
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = HUD.buttonBorder;
+    ctx.stroke();
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = HUD.text;
+    ctx.font = `${HUD.fontPx}px system-ui, sans-serif`;
+    ctx.fillText('Сдаться', rect.x + rect.width / 2, rect.y + rect.height / 2 + 1);
+  }
+
+  private drawOutcome(
+    ctx: CanvasRenderingContext2D,
+    viewportWidth: number,
+    viewportHeight: number,
+    layout: HudLayout,
+    world: World,
+  ): void {
+    ctx.fillStyle = HUD.overlay;
+    ctx.fillRect(0, 0, viewportWidth, viewportHeight);
+    const panel = layout.outcomePanel;
+    drawPanel(ctx, panel);
+
+    const victory = world.outcome === 'victory';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'top';
+    ctx.fillStyle = victory ? COLORS.hpBar.high : COLORS.hpBar.low;
+    ctx.font = `bold ${HUD.outcomeTitleFontPx}px system-ui, sans-serif`;
+    const titleY = panel.y + HUD.panelPadding;
+    ctx.fillText(victory ? 'Победа' : 'Поражение', panel.x + panel.width / 2, titleY);
+
+    const left = panel.x + HUD.panelPadding * 2;
+    const right = panel.x + panel.width - HUD.panelPadding * 2;
+    let y = titleY + HUD.outcomeTitleFontPx + HUD.outcomeButtonGap;
+    ctx.font = `${HUD.fontPx}px system-ui, sans-serif`;
+    y = this.drawOutcomeStat(
+      ctx,
+      left,
+      right,
+      y,
+      'Время партии',
+      formatTime(world.outcomeAtSec ?? world.timeSec),
+    );
+    y = this.drawOutcomeStat(ctx, left, right, y, 'Произведено юнитов', `${world.stats.produced}`);
+    y = this.drawOutcomeStat(ctx, left, right, y, 'Потеряно юнитов', `${world.stats.lost}`);
+    this.drawOutcomeStat(ctx, left, right, y, 'Потрачено золота', `${world.stats.goldSpent}`);
+
+    const button = layout.restartButton;
+    roundRectPath(ctx, button.x, button.y, button.width, button.height, HUD.buttonCornerRadius);
+    ctx.fillStyle = HUD.buttonReadyBg;
+    ctx.fill();
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = HUD.buttonBorder;
+    ctx.stroke();
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = HUD.text;
+    ctx.font = `bold ${HUD.titleFontPx}px system-ui, sans-serif`;
+    ctx.fillText('Ещё раз', button.x + button.width / 2, button.y + button.height / 2 + 1);
+  }
+
+  private drawOutcomeStat(
+    ctx: CanvasRenderingContext2D,
+    left: number,
+    right: number,
+    y: number,
+    label: string,
+    value: string,
+  ): number {
+    ctx.textAlign = 'left';
+    ctx.fillStyle = HUD.textMuted;
+    ctx.fillText(label, left, y);
+    ctx.textAlign = 'right';
+    ctx.fillStyle = HUD.text;
+    ctx.fillText(value, right, y);
+    return y + HUD.selectionLineHeightPx;
   }
 
   private drawGold(ctx: CanvasRenderingContext2D, rect: ScreenRect, world: World): void {
@@ -226,16 +315,22 @@ export class HudLayer {
     }
   }
 
-  private drawHint(ctx: CanvasRenderingContext2D, viewportWidth: number, layout: HudLayout): void {
-    ctx.textAlign = 'center';
+  private drawHint(ctx: CanvasRenderingContext2D, layout: HudLayout, attackMoveMode: boolean): void {
+    ctx.textAlign = 'left';
     ctx.textBaseline = 'top';
-    ctx.fillStyle = COLORS.hint;
+    ctx.fillStyle = attackMoveMode ? HUD.accent : COLORS.hint;
     ctx.font = `${RENDER.hintFontPx}px system-ui, sans-serif`;
-    const y = layout.timerPanel.y + layout.timerPanel.height + HUD.hintGap;
+    const x = HUD.sideMargin;
+    const y = layout.goldPanel.y + layout.goldPanel.height + HUD.hintGap;
+    if (attackMoveMode) {
+      ctx.fillText('Атака-движение: укажите точку (ЛКМ) · Esc — отмена', x, y);
+      return;
+    }
+    ctx.fillText('ЛКМ — выделение · ПКМ — идти/атака · A+ЛКМ — атака-движение · S — стоп', x, y);
     ctx.fillText(
-      'ЛКМ/рамка — выделение · ПКМ — идти · S — стоп · Esc — снять · Ctrl+A — все · Ctrl+1–9 / 1–9 — отряды · колесо и +/− — зум',
-      viewportWidth / 2,
-      y,
+      'Ctrl+A — все · Ctrl+1–9 — отряды · колесо — зум',
+      x,
+      y + RENDER.hintFontPx + HUD.hintGap,
     );
   }
 

@@ -57,6 +57,14 @@ export const RENDER = {
   veinPulseAmplitude: 0.15,
   buildingInsetPx: 3,
   buildingBattlements: 4,
+  /** Длительность затухания погибшего юнита/постройки, сек (спека §11). */
+  deathFadeSec: 0.2,
+  buildingHpBarWidthPx: 40,
+  buildingHpBarHeightPx: 4,
+  buildingHpBarOffsetPx: 6,
+  attackLineWidthPx: 1.5,
+  attackLineAlpha: 0.75,
+  deathFadeAlpha: 0.55,
 } as const;
 
 export const COLORS = {
@@ -70,6 +78,7 @@ export const COLORS = {
     ai: '#ef4444',
   },
   unitOutline: '#101010',
+  attackFlash: '#fff3c4',
   hpBar: {
     background: 'rgba(0, 0, 0, 0.65)',
     high: '#22c55e',
@@ -124,14 +133,78 @@ export interface UnitStats {
   radiusTiles: number;
   cost: number;
   buildTimeSec: number;
+  dps: number;
+  attackRangeTiles: number;
+  visionTiles: number;
 }
 
 export const UNITS = {
-  infantry: { name: 'Пехота', shortName: 'Пехота', hp: 35, speedTilesPerSec: 1.0, radiusTiles: 0.3, cost: 10, buildTimeSec: 3 },
-  archer: { name: 'Лучники', shortName: 'Лучники', hp: 20, speedTilesPerSec: 0.8, radiusTiles: 0.28, cost: 25, buildTimeSec: 6 },
-  cavalry: { name: 'Кавалерия', shortName: 'Кавалерия', hp: 45, speedTilesPerSec: 2.5, radiusTiles: 0.38, cost: 40, buildTimeSec: 10 },
-  siege: { name: 'Осадное орудие', shortName: 'Осадное', hp: 60, speedTilesPerSec: 0.4, radiusTiles: 0.42, cost: 80, buildTimeSec: 20 },
+  infantry: {
+    name: 'Пехота',
+    shortName: 'Пехота',
+    hp: 35,
+    speedTilesPerSec: 1.0,
+    radiusTiles: 0.3,
+    cost: 10,
+    buildTimeSec: 3,
+    dps: 5,
+    attackRangeTiles: 1,
+    visionTiles: 5,
+  },
+  archer: {
+    name: 'Лучники',
+    shortName: 'Лучники',
+    hp: 20,
+    speedTilesPerSec: 0.8,
+    radiusTiles: 0.28,
+    cost: 25,
+    buildTimeSec: 6,
+    dps: 8,
+    attackRangeTiles: 5,
+    visionTiles: 7,
+  },
+  cavalry: {
+    name: 'Кавалерия',
+    shortName: 'Кавалерия',
+    hp: 45,
+    speedTilesPerSec: 2.5,
+    radiusTiles: 0.38,
+    cost: 40,
+    buildTimeSec: 10,
+    dps: 6,
+    attackRangeTiles: 1,
+    visionTiles: 8,
+  },
+  siege: {
+    name: 'Осадное орудие',
+    shortName: 'Осадное',
+    hp: 60,
+    speedTilesPerSec: 0.4,
+    radiusTiles: 0.42,
+    cost: 80,
+    buildTimeSec: 20,
+    dps: 20,
+    attackRangeTiles: 4,
+    visionTiles: 6,
+  },
 } as const satisfies Record<UnitType, UnitStats>;
+
+/** Множители урона атакующий → цель (спека §7.1). */
+export const DAMAGE_MULTIPLIERS: Record<UnitType, Record<UnitType, number>> = {
+  infantry: { infantry: 1, archer: 0.75, cavalry: 2, siege: 1.5 },
+  archer: { infantry: 1.5, archer: 1, cavalry: 0.75, siege: 1 },
+  cavalry: { infantry: 0.75, archer: 1.5, cavalry: 1, siege: 2 },
+  siege: { infantry: 0.25, archer: 0.25, cavalry: 0.25, siege: 0.25 },
+};
+
+export const COMBAT = {
+  /** Автоатака/атака-движение ищут врага в радиусе дальности + 1 клетка. */
+  aggressionExtraTiles: 1,
+  /** Осадное орудие наносит по постройкам ×3 урона. */
+  siegeBuildingMultiplier: 3,
+  /** Длительность вспышки атаки/выстрела для отрисовки, сек. */
+  attackFlashSec: 0.18,
+} as const;
 
 /** Порядок кнопок найма в HUD (спека §10.3). */
 export const UNIT_ORDER: readonly UnitType[] = ['infantry', 'archer', 'cavalry', 'siege'];
@@ -197,6 +270,16 @@ export const HUD = {
   selectionTitleHeightPx: 20,
   selectionLineHeightPx: 18,
   selectionHpRowPx: 20,
+  surrenderButtonWidth: 96,
+  topButtonHeight: 32,
+  topButtonGap: 8,
+  outcomePanelWidth: 360,
+  outcomePanelHeight: 240,
+  outcomeButtonWidth: 160,
+  outcomeButtonHeight: 44,
+  outcomeButtonGap: 18,
+  outcomeTitleFontPx: 28,
+  overlay: 'rgba(10, 8, 6, 0.68)',
   hintGap: 6,
   titleFontPx: 15,
   fontPx: 13,
@@ -215,11 +298,14 @@ export interface BuildingStats {
   hp: number;
   cols: number;
   rows: number;
+  /** Автоатака башни (спека §5); у замка и стены отсутствует. */
+  attackRangeTiles?: number;
+  dps?: number;
 }
 
 export const BUILDINGS = {
   castle: { hp: 1500, cols: 4, rows: 4 },
-  tower: { hp: 250, cols: 1, rows: 1 },
+  tower: { hp: 250, cols: 1, rows: 1, attackRangeTiles: 6, dps: 15 },
   wall: { hp: 150, cols: 1, rows: 1 },
 } as const satisfies Record<BuildingKind, BuildingStats>;
 

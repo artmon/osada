@@ -20,6 +20,27 @@ export interface Unit {
   maxHp: number;
   /** Текущая цель движения (клетка), null — юнит бездействует. */
   destination: TilePoint | null;
+  /** Приказ атаковать конкретную цель (юнит или постройка). */
+  attackTargetId: number | null;
+  /** Приказ «атака-движение»: идти в точку, атакуя встреченных врагов. */
+  attackMove: boolean;
+  /** Конечная точка атака-движения (сохраняется, пока юнит отвлекается на бой). */
+  attackMoveDestination: TilePoint | null;
+  /** Текущая цель автоатаки/атака-движения (не преследуется за пределами радиуса). */
+  autoTargetId: number | null;
+  /** Остаток вспышки атаки для отрисовки, сек. */
+  attackFlashTtl: number;
+  /** Координаты цели последней атаки (снимок для линии выстрела в рендере). */
+  attackFlashX: number;
+  attackFlashY: number;
+  /** Движение по индивидуальному A*-маршруту (преследование цели) вместо flow field. */
+  usePath: boolean;
+  /** Маршрут A* от клетки старта до цели включительно; null — не построен. */
+  path: TilePoint[] | null;
+  /** Индекс следующей клетки маршрута. */
+  pathIndex: number;
+  /** Клетка, для которой построен path (при смене цели пересчитывается). */
+  pathGoal: TilePoint | null;
 }
 
 export interface Building {
@@ -56,6 +77,26 @@ export interface StopCommand {
   unitIds: number[];
 }
 
+export interface AttackTargetCommand {
+  type: 'attackTarget';
+  player: PlayerId;
+  unitIds: number[];
+  targetId: number;
+}
+
+export interface AttackMoveCommand {
+  type: 'attackMove';
+  player: PlayerId;
+  unitIds: number[];
+  col: number;
+  row: number;
+}
+
+export interface SurrenderCommand {
+  type: 'surrender';
+  player: PlayerId;
+}
+
 export interface RecruitCommand {
   type: 'recruit';
   player: PlayerId;
@@ -75,7 +116,31 @@ export interface ProductionQueue {
   waitingForSlot: boolean;
 }
 
-export type Command = MoveCommand | StopCommand | RecruitCommand | CancelRecruitCommand;
+export type Command =
+  | MoveCommand
+  | StopCommand
+  | AttackTargetCommand
+  | AttackMoveCommand
+  | SurrenderCommand
+  | RecruitCommand
+  | CancelRecruitCommand;
+
+export interface MatchStats {
+  produced: number;
+  lost: number;
+  goldSpent: number;
+}
+
+export type Outcome = 'playing' | 'victory' | 'defeat';
+
+/** Затухание погибшего юнита/постройки (спека §11, 0.2 с). */
+export interface DeathFade {
+  x: number;
+  y: number;
+  radius: number;
+  owner: PlayerId;
+  ttl: number;
+}
 
 export interface ScreenRect {
   x: number;
