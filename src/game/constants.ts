@@ -248,6 +248,9 @@ export const AI = {
   /** Задержка реакции на угрозу у замка, сек (детерминированно в диапазоне). */
   reactionMinSec: 1.5,
   reactionMaxSec: 3,
+  /** Шаг детерминированного разброса задержки реакции, сек, и множитель id угрозы. */
+  reactionStepSec: 0.1,
+  reactionHashMul: 7,
   /** Радиус обнаружения врага у своего замка, клетки. */
   defenseRadiusTiles: 12,
   /** Радиус сбора свободных юнитов на защиту, клетки. */
@@ -322,6 +325,11 @@ export const HUD = {
   timerPanelWidth: 112,
   timerPanelHeight: 32,
   selectionPanelWidth: 224,
+  soundButtonWidth: 112,
+  pauseButtonWidth: 104,
+  minimapWidth: 240,
+  minimapHeight: 160,
+  minimapPanelPadding: 3,
   selectionTitleHeightPx: 20,
   selectionLineHeightPx: 18,
   selectionHpRowPx: 20,
@@ -356,6 +364,25 @@ export const FOG = {
   castleVisionTiles: 8,
   /** Радиус обзора башни в клетках. */
   towerVisionTiles: 9,
+} as const;
+
+// --- Звук (спека §13) --------------------------------------------------------
+
+export const AUDIO = {
+  /** Громкость мастера (0..1). */
+  masterVolume: 0.35,
+  /** Не более ~4 одновременных звуковых событий за тик/кадр. */
+  maxEventsPerTick: 4,
+  /** Минимальные интервалы между повторами одного звука, сек. */
+  tickMinIntervalSec: 0.03,
+  unitReadyMinIntervalSec: 0.12,
+  archerMinIntervalSec: 0.08,
+  meleeMinIntervalSec: 1 / 8,
+  towerMinIntervalSec: 0.18,
+  collapseMinIntervalSec: 0.15,
+  alertMinIntervalSec: 10,
+  /** Радиус тревоги «враг у базы игрока», клетки: совпадает с обзором замка. */
+  alertRadiusTiles: FOG.castleVisionTiles,
 } as const;
 
 // --- Постройки (спека §5) -----------------------------------------------------

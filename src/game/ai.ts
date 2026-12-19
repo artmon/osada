@@ -176,8 +176,20 @@ export function createAiState(world: World, owner: PlayerId = 'ai'): AiState {
 
 /** Детерминированная задержка реакции 1.5–3 с по id угрозы. */
 function reactionDelayFor(threatId: number): number {
-  const steps = Math.max(1, Math.round((AI.reactionMaxSec - AI.reactionMinSec) * 10));
-  return AI.reactionMinSec + ((threatId * 7) % (steps + 1)) / 10;
+  const steps = Math.max(1, Math.round((AI.reactionMaxSec - AI.reactionMinSec) / AI.reactionStepSec));
+  return (
+    AI.reactionMinSec +
+    ((threatId * AI.reactionHashMul) % (steps + 1)) * AI.reactionStepSec
+  );
+}
+
+/** Полный сброс состояния волны (гибель/оборона): точки маршрута тоже обнуляются. */
+function resetWave(ai: AiState): void {
+  ai.waveActive = false;
+  ai.waveStage = null;
+  ai.waveUnitIds = [];
+  ai.waveBridgePoint = null;
+  ai.waveBasePoint = null;
 }
 
 function findNearestThreat(world: World, ai: AiState, castle: Building): Unit | null {
@@ -645,11 +657,7 @@ function pruneWave(world: World, ai: AiState): Unit[] {
   const aliveWave = world.units.filter(
     (unit) => unit.owner === ai.owner && unit.hp > 0 && ai.waveUnitIds.includes(unit.id),
   );
-  if (aliveWave.length === 0) {
-    ai.waveActive = false;
-    ai.waveStage = null;
-    ai.waveUnitIds = [];
-  }
+  if (aliveWave.length === 0) resetWave(ai);
   return aliveWave;
 }
 
@@ -775,11 +783,7 @@ export function updateAi(world: World, ai: AiState, dt: number): Command[] {
   if (ai.defenseActive) {
     // Оборона базы важнее волны: распускаем волну, чтобы после защиты
     // она пересобралась и не осталась без приказов на полпути.
-    if (ai.waveActive) {
-      ai.waveActive = false;
-      ai.waveStage = null;
-      ai.waveUnitIds = [];
-    }
+    if (ai.waveActive) resetWave(ai);
     if (!defenseIssued) generateDefenseCommands(world, ai, commands);
   } else {
     generateVeinCommands(world, ai, commands);

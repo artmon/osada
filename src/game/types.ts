@@ -133,6 +133,16 @@ export interface MatchStats {
 
 export type Outcome = 'playing' | 'victory' | 'defeat';
 
+/** Событие симуляции для звука (спека §13); мир копит их за шаг. */
+export type SimEvent =
+  | { type: 'unitReady'; owner: PlayerId }
+  | { type: 'archerShot'; owner: PlayerId }
+  | { type: 'meleeHit'; owner: PlayerId }
+  | { type: 'towerShot'; owner: PlayerId }
+  | { type: 'buildingDestroyed'; owner: PlayerId; kind: BuildingKind }
+  | { type: 'alert' }
+  | { type: 'outcome'; outcome: Exclude<Outcome, 'playing'> };
+
 /** Затухание погибшего юнита/постройки (спека §11, 0.2 с). */
 export interface DeathFade {
   x: number;

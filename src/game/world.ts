@@ -1,5 +1,5 @@
 import { entityHp, entityOwner, findEntity, resetCombatOrders, updateCombat } from './combat';
-import { BUILDINGS, ECONOMY, MAP_LAYOUT, PATHFINDING, type Rect } from './constants';
+import { AUDIO, BUILDINGS, ECONOMY, MAP_LAYOUT, PATHFINDING, WORLD, type Rect } from './constants';
 import { recomputeControl, updateEconomy } from './economy';
 import { nearestWalkable, tileIndex, type GameMap } from './map';
 import { FlowFieldCache } from './pathfinding';
@@ -14,6 +14,7 @@ import type {
   Outcome,
   PlayerId,
   ProductionQueue,
+  SimEvent,
   Unit,
   Vein,
 } from './types';
@@ -49,6 +50,8 @@ export interface World {
   stats: MatchStats;
   /** Затухание погибших сущностей (только для отрисовки). */
   fades: DeathFade[];
+  /** События последнего шага симуляции (для звука); очищаются в начале updateWorld. */
+  events: SimEvent[];
 }
 
 export function createWorld(map: GameMap): World {
@@ -69,6 +72,7 @@ export function createWorld(map: GameMap): World {
     outcomeAtSec: null,
     stats: { produced: 0, lost: 0, goldSpent: 0 },
     fades: [],
+    events: [],
   };
 
   addBase(world, 'player', MAP_LAYOUT.bases.player);
@@ -247,5 +251,27 @@ export function updateWorld(world: World, dt: number): void {
   for (const unit of world.units) {
     unit.attackFlashTtl = Math.max(0, unit.attackFlashTtl - dt);
   }
+  emitAlertIfThreatened(world);
   world.timeSec += dt;
+}
+
+/** Тревога «враг у базы игрока»: любой вражеский юнит в радиусе тревоги от замка. */
+function emitAlertIfThreatened(world: World): void {
+  const radiusPx = AUDIO.alertRadiusTiles * WORLD.tileSize;
+  for (const building of world.buildings) {
+    if (building.owner !== 'player' || building.kind !== 'castle' || building.hp <= 0) continue;
+    const left = building.col * WORLD.tileSize;
+    const top = building.row * WORLD.tileSize;
+    const right = left + building.cols * WORLD.tileSize;
+    const bottom = top + building.rows * WORLD.tileSize;
+    for (const unit of world.units) {
+      if (unit.owner !== 'ai' || unit.hp <= 0) continue;
+      const nx = Math.max(left, Math.min(unit.x, right));
+      const ny = Math.max(top, Math.min(unit.y, bottom));
+      if (Math.hypot(unit.x - nx, unit.y - ny) <= radiusPx) {
+        world.events.push({ type: 'alert' });
+        return;
+      }
+    }
+  }
 }

@@ -15,6 +15,7 @@ import type { World } from '../game/world';
 import { FogLayer } from './fogLayer';
 import { HudLayer } from './hud';
 import { MapLayer } from './mapLayer';
+import { MinimapLayer } from './minimapLayer';
 import { UnitsLayer } from './unitsLayer';
 
 const TILE = WORLD.tileSize;
@@ -26,12 +27,14 @@ const TILE = WORLD.tileSize;
 export class Renderer {
   private readonly mapLayer: MapLayer;
   private readonly fogLayer: FogLayer;
+  private readonly minimapLayer: MinimapLayer;
   private readonly unitsLayer = new UnitsLayer();
   private readonly hudLayer = new HudLayer();
 
   constructor(map: GameMap) {
     this.mapLayer = new MapLayer(map);
     this.fogLayer = new FogLayer(map.cols, map.rows);
+    this.minimapLayer = new MinimapLayer(map);
   }
 
   draw(
@@ -45,6 +48,8 @@ export class Renderer {
     dragRect: ScreenRect | null,
     hudLayout: HudLayout,
     attackMoveMode = false,
+    paused = false,
+    muted = false,
   ): void {
     ctx.fillStyle = COLORS.outside;
     ctx.fillRect(0, 0, viewportWidth, viewportHeight);
@@ -80,7 +85,18 @@ export class Renderer {
     ctx.lineWidth = RENDER.borderWidth;
     ctx.strokeRect(topLeft.x, topLeft.y, bottomRight.x - topLeft.x, bottomRight.y - topLeft.y);
 
-    this.hudLayer.draw(ctx, viewportWidth, viewportHeight, hudLayout, world, selectedIds, attackMoveMode);
+    this.minimapLayer.draw(ctx, camera, hudLayout.minimap, world, fog);
+    this.hudLayer.draw(
+      ctx,
+      viewportWidth,
+      viewportHeight,
+      hudLayout,
+      world,
+      selectedIds,
+      attackMoveMode,
+      paused,
+      muted,
+    );
   }
 
   private drawDeathFades(

@@ -101,6 +101,7 @@ export class Selection {
     private readonly getWorld: () => World,
     private readonly emit: (command: Command) => void,
     private readonly isHudPoint: (x: number, y: number) => boolean = () => false,
+    private readonly onOrder: () => void = () => {},
   ) {
     canvas.addEventListener('mousedown', this.onMouseDown);
     window.addEventListener('mousemove', this.onMouseMove);
@@ -240,6 +241,7 @@ export class Selection {
     if (veinAtTile(world, col, row)) return;
     const unitIds = this.alivePlayerSelectedIds(world);
     if (unitIds.length === 0) return;
+    this.onOrder();
     this.emit({ type: 'attackMove', player: 'player', unitIds, col, row });
   }
 
@@ -254,6 +256,7 @@ export class Selection {
     // ПКМ по вражескому юниту — атака конкретной цели.
     const enemyUnit = pickEnemyUnitAt(world.units, 'player', worldPoint.x, worldPoint.y);
     if (enemyUnit) {
+      this.onOrder();
       this.emit({ type: 'attackTarget', player: 'player', unitIds, targetId: enemyUnit.id });
       return;
     }
@@ -264,9 +267,11 @@ export class Selection {
     const building = buildingAtTile(world, col, row);
     if (building) {
       if (building.owner === 'player') return;
+      this.onOrder();
       this.emit({ type: 'attackTarget', player: 'player', unitIds, targetId: building.id });
       return;
     }
+    this.onOrder();
     this.emit({ type: 'move', player: 'player', unitIds, col, row });
   }
 
@@ -302,7 +307,10 @@ export class Selection {
     if (e.code === 'KeyS' && !ctrl && !e.altKey) {
       this.attackMoveArmed = false;
       const unitIds = this.alivePlayerSelectedIds(world);
-      if (unitIds.length > 0) this.emit({ type: 'stop', player: 'player', unitIds });
+      if (unitIds.length > 0) {
+        this.onOrder();
+        this.emit({ type: 'stop', player: 'player', unitIds });
+      }
       return;
     }
 

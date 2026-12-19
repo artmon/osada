@@ -113,7 +113,7 @@ describe('Полная партия с ИИ', () => {
     const limitSec = 20 * 60;
     const { world, ticks, maxTicks } = runMatch({ scriptedPlayer: true, limitSec });
     expect(world.outcome).not.toBe('playing');
-    expect(ticks).toBeLessThanOrEqual(maxTicks);
+    expect(ticks).toBeLessThan(maxTicks);
     expect(world.outcomeAtSec).not.toBeNull();
 
     // После исхода мир не меняется: команды не применяются, юниты не размножаются.

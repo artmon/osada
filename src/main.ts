@@ -1,14 +1,16 @@
+import { Sfx } from './audio/sfx';
 import { Camera } from './camera/camera';
 import { createAiState, updateAi } from './game/ai';
 import { CAMERA, MAP_LAYOUT, SIMULATION, WORLD } from './game/constants';
 import { createFogGrid, recomputeFog, updateFog } from './game/fog';
 import { computeHudLayout, selectionPanelHeight } from './game/hud';
 import { createMap } from './game/map';
-import type { Command } from './game/types';
+import type { Command, SimEvent } from './game/types';
 import { applyCommand, createWorld, updateWorld } from './game/world';
 import { HudInput } from './input/hud';
 import { isPointInHud } from './input/hudHit';
 import { Keyboard } from './input/keyboard';
+import { MinimapInput } from './input/minimap';
 import { Mouse } from './input/mouse';
 import { Selection } from './input/selection';
 import { Renderer } from './render/renderer';
@@ -46,10 +48,23 @@ let fog = createFogGrid(map, 'player');
 recomputeFog(world, fog);
 const renderer = new Renderer(map);
 const pendingCommands: Command[] = [];
+const frameEvents: SimEvent[] = [];
+const sfx = new Sfx();
+let paused = false;
 let accumulator = 0;
 const emit = (command: Command): void => {
   pendingCommands.push(command);
 };
+const togglePause = (): void => {
+  if (world.outcome !== 'playing') return;
+  paused = !paused;
+  accumulator = 0;
+};
+const toggleSound = (): void => {
+  sfx.toggleMute();
+};
+window.addEventListener('pointerdown', () => sfx.unlock(), { capture: true, once: true });
+window.addEventListener('keydown', () => sfx.unlock(), { capture: true, once: true });
 
 let dpr = 1;
 let viewportWidth = 1;
@@ -63,6 +78,8 @@ const restartMatch = (): void => {
   fog = createFogGrid(map, 'player');
   recomputeFog(world, fog);
   focusOnPlayerBase();
+  paused = false;
+  sfx.resetGate();
   pendingCommands.length = 0;
   accumulator = 0;
   selection.clear();
@@ -72,7 +89,16 @@ const restartMatch = (): void => {
   }, 0);
 };
 
-const hudInput = new HudInput(canvas, () => hudLayout, () => world, emit, restartMatch);
+const hudInput = new HudInput(
+  canvas,
+  () => hudLayout,
+  () => world,
+  emit,
+  restartMatch,
+  toggleSound,
+  togglePause,
+  () => sfx.play('tick'),
+);
 const selection = new Selection(
   canvas,
   keyboard,
@@ -83,10 +109,18 @@ const selection = new Selection(
     swallowCanvasClick ||
     world.outcome !== 'playing' ||
     isPointInHud(hudLayout, x, y, selectionPanelHeight(world, selection.selectedIds)),
+  () => sfx.play('tick'),
 );
+const minimapInput = new MinimapInput(canvas, () => hudLayout, camera, () => world);
+const unsubscribePauseKey = keyboard.onKeyDown((e) => {
+  if (e.repeat || e.code !== 'KeyP') return;
+  togglePause();
+});
 window.addEventListener('pagehide', () => {
   hudInput.destroy();
   selection.destroy();
+  minimapInput.destroy();
+  unsubscribePauseKey();
 });
 
 function resize(): void {
@@ -101,7 +135,7 @@ function resize(): void {
 resize();
 window.addEventListener('resize', resize);
 
-// Стартовый вид — своя база (югo-запад карты), а не пустой центр под туманом.
+// Стартовый вид — своя база (юго-запад карты), а не пустой центр под туманом.
 function focusOnPlayerBase(): void {
   const base = MAP_LAYOUT.bases.player.castle;
   camera.centerOn(
@@ -146,11 +180,14 @@ function updateCamera(dt: number): void {
 
 function stepSimulation(accumulator: number): number {
   const step = SIMULATION.stepSec;
+  frameEvents.length = 0;
   while (accumulator >= step) {
+    world.events.length = 0;
     for (const command of pendingCommands) applyCommand(world, command);
     pendingCommands.length = 0;
     for (const command of updateAi(world, ai, step)) applyCommand(world, command);
     updateWorld(world, step);
+    for (const event of world.events) frameEvents.push(event);
     updateFog(world, fog, step);
     accumulator -= step;
   }
@@ -170,6 +207,8 @@ function render(): void {
     selection.dragRect,
     hudLayout,
     selection.isAttackMoveArmed,
+    paused,
+    sfx.muted,
   );
   canvas.style.cursor = selection.isAttackMoveArmed ? 'crosshair' : 'default';
 }
@@ -179,7 +218,12 @@ function frame(now: number): void {
   const dt = Math.min(0.1, Math.max(0, (now - lastTime) / 1000));
   lastTime = now;
   updateCamera(dt);
-  accumulator = stepSimulation(accumulator + dt);
+  if (paused) {
+    accumulator = 0;
+  } else {
+    accumulator = stepSimulation(accumulator + dt);
+    sfx.handleEvents(frameEvents, now / 1000);
+  }
   render();
   requestAnimationFrame(frame);
 }

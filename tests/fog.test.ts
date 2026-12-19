@@ -282,12 +282,10 @@ describe('Туман войны: состояния и обзор', () => {
     const world = createWorld(createMap());
     const ai = createAiState(world, 'ai');
     world.gold.ai = 0;
-    const composition = [
-      'siege', 'siege', 'infantry', 'infantry', 'infantry', 'infantry', 'infantry',
-      'archer', 'archer', 'archer', 'cavalry', 'cavalry',
-    ] as const;
-    for (let i = 0; i < composition.length; i++) {
-      spawnUnit(world, 'ai', composition[i], 90 + (i % 10), 2 + Math.floor(i / 10));
+    const order = ['siege', 'infantry', 'archer', 'cavalry'] as const;
+    for (let i = 0; i < AI.waveMinArmy; i++) {
+      const unitType = i < 2 ? 'siege' : order[i % order.length];
+      spawnUnit(world, 'ai', unitType, 90 + (i % 10), 2 + Math.floor(i / 10));
     }
     const fog = createFogGrid(world.map, 'player');
     // Туман игрока вообще не пересчитан — всё неизвестно.

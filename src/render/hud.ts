@@ -101,30 +101,57 @@ export class HudLayer {
     world: World,
     selectedIds: ReadonlySet<number>,
     attackMoveMode: boolean,
+    paused = false,
+    muted = false,
   ): void {
     this.drawGold(ctx, layout.goldPanel, world);
     this.drawTimer(ctx, layout.timerPanel, world.timeSec);
     this.drawRecruitPanel(ctx, layout, world);
-    this.drawSurrenderButton(ctx, layout.surrenderButton);
+    this.drawTopButton(ctx, layout.surrenderButton, 'Сдаться', false);
+    this.drawTopButton(ctx, layout.soundButton, muted ? 'Звук: выкл' : 'Звук: вкл', muted);
+    this.drawTopButton(ctx, layout.pauseButton, paused ? 'Продолжить' : 'Пауза', paused);
     this.drawHint(ctx, layout, attackMoveMode);
+    if (paused && world.outcome === 'playing') this.drawPaused(ctx, viewportWidth, viewportHeight);
     if (selectedIds.size > 0) this.drawSelectionPanel(ctx, layout.selectionPanel, world, selectedIds);
     if (world.outcome !== 'playing') {
       this.drawOutcome(ctx, viewportWidth, viewportHeight, layout, world);
     }
   }
 
-  private drawSurrenderButton(ctx: CanvasRenderingContext2D, rect: ScreenRect): void {
+  private drawTopButton(
+    ctx: CanvasRenderingContext2D,
+    rect: ScreenRect,
+    label: string,
+    active: boolean,
+  ): void {
     roundRectPath(ctx, rect.x, rect.y, rect.width, rect.height, HUD.buttonCornerRadius);
-    ctx.fillStyle = HUD.buttonBg;
+    ctx.fillStyle = active ? HUD.buttonReadyBg : HUD.buttonBg;
     ctx.fill();
     ctx.lineWidth = 1;
-    ctx.strokeStyle = HUD.buttonBorder;
+    ctx.strokeStyle = active ? HUD.accent : HUD.buttonBorder;
     ctx.stroke();
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillStyle = HUD.text;
     ctx.font = `${HUD.fontPx}px system-ui, sans-serif`;
-    ctx.fillText('Сдаться', rect.x + rect.width / 2, rect.y + rect.height / 2 + 1);
+    ctx.fillText(label, rect.x + rect.width / 2, rect.y + rect.height / 2 + 1);
+  }
+
+  private drawPaused(ctx: CanvasRenderingContext2D, viewportWidth: number, viewportHeight: number): void {
+    const width = HUD.outcomePanelWidth;
+    const height = HUD.outcomeButtonHeight + HUD.panelPadding * 2;
+    const rect: ScreenRect = {
+      x: Math.round((viewportWidth - width) / 2),
+      y: Math.round(viewportHeight * 0.28 - height / 2),
+      width,
+      height,
+    };
+    drawPanel(ctx, rect);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = HUD.accent;
+    ctx.font = `bold ${HUD.titleFontPx}px system-ui, sans-serif`;
+    ctx.fillText('Пауза · P — продолжить', rect.x + rect.width / 2, rect.y + rect.height / 2 + 1);
   }
 
   private drawOutcome(

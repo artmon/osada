@@ -11,6 +11,9 @@ export interface HudLayout {
   goldPanel: ScreenRect;
   timerPanel: ScreenRect;
   surrenderButton: ScreenRect;
+  soundButton: ScreenRect;
+  pauseButton: ScreenRect;
+  minimap: ScreenRect;
   outcomePanel: ScreenRect;
   restartButton: ScreenRect;
   recruitPanel: ScreenRect;
@@ -69,6 +72,44 @@ export function computeHudLayout(viewportWidth: number, viewportHeight: number):
     width: HUD.surrenderButtonWidth,
     height: HUD.topButtonHeight,
   };
+  const pauseButton: ScreenRect = {
+    x: surrenderButton.x - HUD.topButtonGap - HUD.pauseButtonWidth,
+    y: HUD.topMargin,
+    width: HUD.pauseButtonWidth,
+    height: HUD.topButtonHeight,
+  };
+  const soundButton: ScreenRect = {
+    x: pauseButton.x - HUD.topButtonGap - HUD.soundButtonWidth,
+    y: HUD.topMargin,
+    width: HUD.soundButtonWidth,
+    height: HUD.topButtonHeight,
+  };
+  let minimapY = viewportHeight - HUD.bottomMargin - HUD.minimapHeight;
+  // На узких вьюпортах миникарта пересекается с панелью найма по X — поднимаем её выше панели.
+  if (HUD.sideMargin + HUD.minimapWidth > recruitPanel.x) {
+    minimapY = Math.max(
+      HUD.topMargin,
+      recruitPanel.y - HUD.hintGap - HUD.minimapPanelPadding - HUD.minimapHeight,
+    );
+  }
+  const minimap: ScreenRect = {
+    x: HUD.sideMargin,
+    y: minimapY,
+    width: HUD.minimapWidth,
+    height: HUD.minimapHeight,
+  };
+  const timerPanel: ScreenRect = {
+    x: Math.max(
+      HUD.sideMargin,
+      Math.min(
+        Math.round((viewportWidth - HUD.timerPanelWidth) / 2),
+        soundButton.x - HUD.topButtonGap - HUD.timerPanelWidth,
+      ),
+    ),
+    y: HUD.topMargin,
+    width: HUD.timerPanelWidth,
+    height: HUD.timerPanelHeight,
+  };
 
   const outcomeWidth = Math.max(
     0,
@@ -99,13 +140,11 @@ export function computeHudLayout(viewportWidth: number, viewportHeight: number):
       width: HUD.goldPanelWidth,
       height: HUD.goldPanelHeight,
     },
-    timerPanel: {
-      x: Math.round((viewportWidth - HUD.timerPanelWidth) / 2),
-      y: HUD.topMargin,
-      width: HUD.timerPanelWidth,
-      height: HUD.timerPanelHeight,
-    },
+    timerPanel,
     surrenderButton,
+    soundButton,
+    pauseButton,
+    minimap,
     outcomePanel,
     restartButton,
     recruitPanel,

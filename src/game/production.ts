@@ -97,6 +97,7 @@ export function updateProduction(world: World, dt: number): void {
     }
     const cell = pickGateCell(world, owner);
     spawnUnit(world, owner, unitType, cell.col, cell.row);
+    world.events.push({ type: 'unitReady', owner });
     if (owner === 'player') world.stats.produced++;
     queue.orders.shift();
     queue.progressSec = 0;

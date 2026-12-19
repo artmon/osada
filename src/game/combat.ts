@@ -54,9 +54,14 @@ export function damageMultiplier(attacker: UnitType, target: UnitType): number {
 }
 
 /** Урон по цели за dt; по постройкам осада бьёт ×3, остальные ×1. */
-function applyDamage(attacker: Unit, entity: Entity, dt: number): void {
+function applyDamage(world: World, attacker: Unit, entity: Entity, dt: number): void {
   if (entityHp(entity) <= 0) return;
   const stats = UNITS[attacker.type];
+  world.events.push(
+    attacker.type === 'archer'
+      ? { type: 'archerShot', owner: attacker.owner }
+      : { type: 'meleeHit', owner: attacker.owner },
+  );
   if (entity.kind === 'unit') {
     const multiplier = damageMultiplier(attacker.type, entity.unit.type);
     entity.unit.hp -= stats.dps * multiplier * dt;
@@ -240,7 +245,7 @@ function engage(world: World, unit: Unit, target: Entity, dt: number): void {
   if (inAttackRange(unit, target)) {
     unit.destination = null;
     clearUnitPath(unit);
-    applyDamage(unit, target, dt);
+    applyDamage(world, unit, target, dt);
     return;
   }
   unit.usePath = true;
@@ -322,7 +327,7 @@ function updateIdleAutoAttack(world: World, unit: Unit, dt: number): void {
   if (unit.destination !== null || unit.attackTargetId !== null || unit.attackMove) return;
   const target = nearestEnemy(world, unit, aggressionRangeTiles(unit));
   unit.autoTargetId = target ? entityId(target) : null;
-  if (target) applyDamage(unit, target, dt);
+  if (target) applyDamage(world, unit, target, dt);
 }
 
 /** Автоатака башен: ближайший вражеский юнит в радиусе 6 клеток. */
@@ -344,7 +349,10 @@ function updateTowers(world: World, dt: number): void {
         bestDist = dist;
       }
     }
-    if (best) best.hp -= dps * dt;
+    if (best) {
+      best.hp -= dps * dt;
+      world.events.push({ type: 'towerShot', owner: building.owner });
+    }
   }
 }
 
@@ -435,6 +443,11 @@ function removeDead(world: World): void {
     );
     world.buildings.splice(i, 1);
     buildingsChanged = true;
+    world.events.push({
+      type: 'buildingDestroyed',
+      owner: building.owner,
+      kind: building.kind,
+    });
     handleBuildingDestroyed(world, building);
   }
   if (buildingsChanged) rebuildBlockedTiles(world);

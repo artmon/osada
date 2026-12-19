@@ -1,7 +1,14 @@
 import type { HudLayout } from '../game/hud';
 import type { Command } from '../game/types';
 import type { World } from '../game/world';
-import { hitHudButton, hitQueueSlot, hitRestartButton, hitSurrenderButton } from './hudHit';
+import {
+  hitHudButton,
+  hitPauseButton,
+  hitQueueSlot,
+  hitRestartButton,
+  hitSoundButton,
+  hitSurrenderButton,
+} from './hudHit';
 
 /**
  * Клики по HUD на том же canvas: кнопки найма ставят заказ в очередь,
@@ -15,6 +22,9 @@ export class HudInput {
     private readonly getWorld: () => World,
     private readonly emit: (command: Command) => void,
     private readonly onRestart: () => void,
+    private readonly onToggleSound: () => void = () => {},
+    private readonly onTogglePause: () => void = () => {},
+    private readonly playTick: () => void = () => {},
   ) {
     canvas.addEventListener('mousedown', this.onMouseDown);
   }
@@ -31,6 +41,14 @@ export class HudInput {
     const layout = this.getLayout();
     const world = this.getWorld();
 
+    // Звук глобальный — кнопка работает и после окончания партии.
+    if (hitSoundButton(layout, x, y)) {
+      e.preventDefault();
+      this.onToggleSound();
+      this.playTick();
+      return;
+    }
+
     if (world.outcome !== 'playing') {
       if (hitRestartButton(layout, x, y)) {
         e.preventDefault();
@@ -41,18 +59,27 @@ export class HudInput {
 
     if (hitSurrenderButton(layout, x, y)) {
       e.preventDefault();
+      this.playTick();
       this.emit({ type: 'surrender', player: 'player' });
+      return;
+    }
+    if (hitPauseButton(layout, x, y)) {
+      e.preventDefault();
+      this.onTogglePause();
+      this.playTick();
       return;
     }
     const button = hitHudButton(layout, x, y);
     if (button) {
       e.preventDefault();
+      this.playTick();
       this.emit({ type: 'recruit', player: 'player', unitType: button.unitType });
       return;
     }
     const slot = hitQueueSlot(layout, x, y);
     if (slot >= 0) {
       e.preventDefault();
+      this.playTick();
       this.emit({ type: 'cancelRecruit', player: 'player', slotIndex: slot });
     }
   };

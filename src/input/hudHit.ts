@@ -16,6 +16,18 @@ export function hitSurrenderButton(layout: HudLayout, x: number, y: number): boo
   return pointInRect(x, y, layout.surrenderButton);
 }
 
+export function hitSoundButton(layout: HudLayout, x: number, y: number): boolean {
+  return pointInRect(x, y, layout.soundButton);
+}
+
+export function hitPauseButton(layout: HudLayout, x: number, y: number): boolean {
+  return pointInRect(x, y, layout.pauseButton);
+}
+
+export function hitMinimap(layout: HudLayout, x: number, y: number): boolean {
+  return pointInRect(x, y, layout.minimap);
+}
+
 export function hitRestartButton(layout: HudLayout, x: number, y: number): boolean {
   return pointInRect(x, y, layout.restartButton);
 }
@@ -35,6 +47,9 @@ export function isPointInHud(layout: HudLayout, x: number, y: number, selectionH
   if (pointInRect(x, y, layout.goldPanel)) return true;
   if (pointInRect(x, y, layout.timerPanel)) return true;
   if (pointInRect(x, y, layout.surrenderButton)) return true;
+  if (pointInRect(x, y, layout.soundButton)) return true;
+  if (pointInRect(x, y, layout.pauseButton)) return true;
+  if (pointInRect(x, y, layout.minimap)) return true;
   if (pointInRect(x, y, layout.recruitPanel)) return true;
   if (selectionHeight > 0) {
     const rect: ScreenRect = { ...layout.selectionPanel, height: selectionHeight };
