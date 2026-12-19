@@ -1,7 +1,7 @@
 import { BUILDINGS, COMBAT, DAMAGE_MULTIPLIERS, RENDER, UNITS, WORLD } from './constants';
 import { isWalkable, nearestWalkable, tileIndex } from './map';
 import { handleBuildingDestroyed } from './simulation';
-import type { Building, PlayerId, TilePoint, Unit, UnitType } from './types';
+import type { Building, BuildingKind, PlayerId, TilePoint, Unit, UnitType } from './types';
 import { clearUnitPath } from './units';
 import type { World } from './world';
 
@@ -166,7 +166,12 @@ function segmentRectEntry(
  * Ближайшая вражеская постройка на отрезке от юнита к целевой постройке
  * (стена перед замком). Возвращает null, если путь свободен.
  */
-function blockingBuilding(world: World, unit: Unit, target: Building): Building | null {
+export function blockingBuilding(
+  world: World,
+  unit: Unit,
+  target: Building,
+  kind?: BuildingKind,
+): Building | null {
   const targetCol = target.col + target.cols / 2;
   const targetRow = target.row + target.rows / 2;
   const x1 = targetCol * WORLD.tileSize;
@@ -175,6 +180,7 @@ function blockingBuilding(world: World, unit: Unit, target: Building): Building 
   let bestT = Infinity;
   for (const building of world.buildings) {
     if (building.id === target.id || building.owner === unit.owner || building.hp <= 0) continue;
+    if (kind && building.kind !== kind) continue;
     const t = segmentRectEntry(unit.x, unit.y, x1, y1, building);
     if (t !== null && t < bestT) {
       best = building;

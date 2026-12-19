@@ -1,4 +1,5 @@
 import { Camera } from './camera/camera';
+import { createAiState, updateAi } from './game/ai';
 import { CAMERA, SIMULATION, WORLD } from './game/constants';
 import { computeHudLayout, selectionPanelHeight } from './game/hud';
 import { createMap } from './game/map';
@@ -39,6 +40,7 @@ const keyboard = new Keyboard(window);
 const mouse = new Mouse(canvas);
 const map = createMap();
 let world = createWorld(map);
+let ai = createAiState(world);
 const renderer = new Renderer(map);
 const pendingCommands: Command[] = [];
 let accumulator = 0;
@@ -54,6 +56,7 @@ let hudLayout = computeHudLayout(viewportWidth, viewportHeight);
 let swallowCanvasClick = false;
 const restartMatch = (): void => {
   world = createWorld(map);
+  ai = createAiState(world);
   pendingCommands.length = 0;
   accumulator = 0;
   selection.clear();
@@ -130,6 +133,7 @@ function stepSimulation(accumulator: number): number {
   while (accumulator >= step) {
     for (const command of pendingCommands) applyCommand(world, command);
     pendingCommands.length = 0;
+    for (const command of updateAi(world, ai, step)) applyCommand(world, command);
     updateWorld(world, step);
     accumulator -= step;
   }
