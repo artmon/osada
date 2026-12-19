@@ -32,6 +32,16 @@ describe('Camera', () => {
     expect(camera.center).toEqual({ x: WORLD.width - halfW, y: WORLD.height - halfH });
   });
 
+  it('centerOn ставит центр в точку и не выходит за границы карты', () => {
+    const camera = makeCamera();
+    camera.centerOn(1000, 1500);
+    expect(camera.center).toEqual({ x: 1000, y: 1500 });
+    camera.centerOn(-100, 999999);
+    const halfW = 640 / CAMERA.defaultZoom;
+    const halfH = 360 / CAMERA.defaultZoom;
+    expect(camera.center).toEqual({ x: halfW, y: WORLD.height - halfH });
+  });
+
   it('ограничивает зум диапазоном', () => {
     const camera = makeCamera();
     camera.zoomAt(640, 360, 100);

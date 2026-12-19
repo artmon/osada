@@ -1,6 +1,7 @@
 import { Camera } from './camera/camera';
 import { createAiState, updateAi } from './game/ai';
-import { CAMERA, SIMULATION, WORLD } from './game/constants';
+import { CAMERA, MAP_LAYOUT, SIMULATION, WORLD } from './game/constants';
+import { createFogGrid, recomputeFog, updateFog } from './game/fog';
 import { computeHudLayout, selectionPanelHeight } from './game/hud';
 import { createMap } from './game/map';
 import type { Command } from './game/types';
@@ -41,6 +42,8 @@ const mouse = new Mouse(canvas);
 const map = createMap();
 let world = createWorld(map);
 let ai = createAiState(world);
+let fog = createFogGrid(map, 'player');
+recomputeFog(world, fog);
 const renderer = new Renderer(map);
 const pendingCommands: Command[] = [];
 let accumulator = 0;
@@ -57,6 +60,9 @@ let swallowCanvasClick = false;
 const restartMatch = (): void => {
   world = createWorld(map);
   ai = createAiState(world);
+  fog = createFogGrid(map, 'player');
+  recomputeFog(world, fog);
+  focusOnPlayerBase();
   pendingCommands.length = 0;
   accumulator = 0;
   selection.clear();
@@ -94,6 +100,16 @@ function resize(): void {
 }
 resize();
 window.addEventListener('resize', resize);
+
+// Стартовый вид — своя база (югo-запад карты), а не пустой центр под туманом.
+function focusOnPlayerBase(): void {
+  const base = MAP_LAYOUT.bases.player.castle;
+  camera.centerOn(
+    (base.col + base.cols / 2) * WORLD.tileSize,
+    (base.row + base.rows / 2) * WORLD.tileSize,
+  );
+}
+focusOnPlayerBase();
 
 function updateCamera(dt: number): void {
   let dx = 0;
@@ -135,6 +151,7 @@ function stepSimulation(accumulator: number): number {
     pendingCommands.length = 0;
     for (const command of updateAi(world, ai, step)) applyCommand(world, command);
     updateWorld(world, step);
+    updateFog(world, fog, step);
     accumulator -= step;
   }
   return accumulator;
@@ -148,6 +165,7 @@ function render(): void {
     viewportWidth,
     viewportHeight,
     world,
+    fog,
     selection.selectedIds,
     selection.dragRect,
     hudLayout,

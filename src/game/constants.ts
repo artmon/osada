@@ -65,6 +65,11 @@ export const RENDER = {
   attackLineWidthPx: 1.5,
   attackLineAlpha: 0.75,
   deathFadeAlpha: 0.55,
+  /** Цвета тумана войны (RGBA, спека §9): неизвестно — чёрно, разведано — серо-синий. */
+  fogUnknownRgb: [6, 8, 12] as const,
+  fogUnknownAlpha: 255,
+  fogExploredRgb: [24, 34, 52] as const,
+  fogExploredAlpha: 155,
 } as const;
 
 export const COLORS = {
@@ -340,6 +345,17 @@ export const HUD = {
   progressBarHeightPx: 5,
   buttonCornerRadius: 6,
   slotCornerRadius: 5,
+} as const;
+
+// --- Туман войны (спека §9) ----------------------------------------------------
+
+export const FOG = {
+  /** Период пересчёта сетки видимости, сек (5 раз/сек). */
+  updateIntervalSec: 0.2,
+  /** Радиус обзора замка в клетках. */
+  castleVisionTiles: 8,
+  /** Радиус обзора башни в клетках. */
+  towerVisionTiles: 9,
 } as const;
 
 // --- Постройки (спека §5) -----------------------------------------------------

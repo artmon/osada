@@ -40,6 +40,13 @@ export class Camera {
     this.clamp();
   }
 
+  /** Поставить центр камеры в мировую точку (с ограничением границами карты). */
+  centerOn(worldX: number, worldY: number): void {
+    this.centerX = worldX;
+    this.centerY = worldY;
+    this.clamp();
+  }
+
   /** Сдвинуть вид на dx/dy в экранных пикселях (перетаскивание/клавиши). */
   panByScreen(dxScreen: number, dyScreen: number): void {
     this.centerX += dxScreen / this.zoom;

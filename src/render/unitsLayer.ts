@@ -1,11 +1,12 @@
 import type { Camera } from '../camera/camera';
 import { COLORS, RENDER, UNITS, WORLD } from '../game/constants';
+import { isUnitVisibleTo, type FogGrid } from '../game/fog';
 import type { Unit } from '../game/types';
 
 /**
  * Отрисовка юнитов (спека §11): процедурные фигуры по типу, цвет команды,
  * белая обводка выделения, HP-бар при уроне или выделении.
- * Только чтение мира, без аллокаций на юнита за кадр.
+ * Только чтение мира, без аллокаций на юнита за кадр. Враги в тумане не рисуются.
  */
 export class UnitsLayer {
   draw(
@@ -13,12 +14,14 @@ export class UnitsLayer {
     camera: Camera,
     units: readonly Unit[],
     selectedIds: ReadonlySet<number>,
+    fog: FogGrid,
   ): void {
     const visible = camera.visibleWorldRect();
     const zoom = camera.currentZoom;
     const tile = WORLD.tileSize;
 
     for (const unit of units) {
+      if (!isUnitVisibleTo(fog, unit)) continue;
       const radiusWorld = UNITS[unit.type].radiusTiles * tile;
       if (
         unit.x + radiusWorld < visible.x ||

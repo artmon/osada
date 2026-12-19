@@ -1,23 +1,37 @@
 import type { Camera } from '../camera/camera';
 import { COLORS, COMBAT, RENDER, WORLD } from '../game/constants';
+import {
+  FOG_STATE,
+  fogStateAt,
+  isBuildingVisibleTo,
+  isCellVisible,
+  isUnitVisibleTo,
+  type FogGrid,
+} from '../game/fog';
 import type { HudLayout } from '../game/hud';
 import type { GameMap } from '../game/map';
 import type { Building, ScreenRect, Vein } from '../game/types';
 import type { World } from '../game/world';
+import { FogLayer } from './fogLayer';
 import { HudLayer } from './hud';
 import { MapLayer } from './mapLayer';
 import { UnitsLayer } from './unitsLayer';
 
 const TILE = WORLD.tileSize;
 
-/** Рендерер: террейн → жилы и постройки → юниты → рамка выделения → рамка мира → HUD. */
+/**
+ * Рендерер: террейн → жилы и постройки → затухания и линии атак → юниты →
+ * туман войны → рамка выделения → рамка мира → HUD (спека §11).
+ */
 export class Renderer {
   private readonly mapLayer: MapLayer;
+  private readonly fogLayer: FogLayer;
   private readonly unitsLayer = new UnitsLayer();
   private readonly hudLayer = new HudLayer();
 
   constructor(map: GameMap) {
     this.mapLayer = new MapLayer(map);
+    this.fogLayer = new FogLayer(map.cols, map.rows);
   }
 
   draw(
@@ -26,6 +40,7 @@ export class Renderer {
     viewportWidth: number,
     viewportHeight: number,
     world: World,
+    fog: FogGrid,
     selectedIds: ReadonlySet<number>,
     dragRect: ScreenRect | null,
     hudLayout: HudLayout,
@@ -39,15 +54,17 @@ export class Renderer {
     const visible = camera.visibleWorldRect();
     const zoom = camera.currentZoom;
     for (const vein of world.veins) {
-      this.drawVein(ctx, camera, vein, world.timeSec, visible, zoom);
+      this.drawVein(ctx, camera, vein, world.timeSec, visible, zoom, fog);
     }
     for (const building of world.buildings) {
+      if (!isBuildingVisibleTo(fog, building)) continue;
       this.drawBuilding(ctx, camera, building, visible, zoom);
     }
 
-    this.drawDeathFades(ctx, camera, world, visible);
-    this.drawAttackLines(ctx, camera, world, visible);
-    this.unitsLayer.draw(ctx, camera, world.units, selectedIds);
+    this.drawDeathFades(ctx, camera, world, visible, fog);
+    this.drawAttackLines(ctx, camera, world, visible, fog);
+    this.unitsLayer.draw(ctx, camera, world.units, selectedIds, fog);
+    this.fogLayer.draw(ctx, camera, fog);
 
     if (dragRect && (dragRect.width > 0 || dragRect.height > 0)) {
       ctx.fillStyle = RENDER.selectionRectFill;
@@ -71,10 +88,17 @@ export class Renderer {
     camera: Camera,
     world: World,
     visible: { x: number; y: number; width: number; height: number },
+    fog: FogGrid,
   ): void {
     if (world.fades.length === 0) return;
     const zoom = camera.currentZoom;
     for (const fade of world.fades) {
+      if (
+        fade.owner !== fog.owner &&
+        !isCellVisible(fog, Math.floor(fade.x / TILE), Math.floor(fade.y / TILE))
+      ) {
+        continue;
+      }
       if (
         fade.x + fade.radius < visible.x ||
         fade.x - fade.radius > visible.x + visible.width ||
@@ -99,10 +123,12 @@ export class Renderer {
     camera: Camera,
     world: World,
     visible: { x: number; y: number; width: number; height: number },
+    fog: FogGrid,
   ): void {
     const zoom = camera.currentZoom;
     for (const unit of world.units) {
       if (unit.attackFlashTtl <= 0) continue;
+      if (!isUnitVisibleTo(fog, unit)) continue;
       const x = unit.x;
       const y = unit.y;
       const tx = unit.attackFlashX;
@@ -134,7 +160,10 @@ export class Renderer {
     timeSec: number,
     visible: { x: number; y: number; width: number; height: number },
     zoom: number,
+    fog: FogGrid,
   ): void {
+    const state = fogStateAt(fog, vein.col, vein.row);
+    if (state === FOG_STATE.Unknown) return;
     const cxWorld = (vein.col + 0.5) * TILE;
     const cyWorld = (vein.row + 0.5) * TILE;
     const half = RENDER.veinHalfSizePx * zoom;
@@ -156,7 +185,8 @@ export class Renderer {
     ctx.lineTo(cx, cy + size);
     ctx.lineTo(cx - size, cy);
     ctx.closePath();
-    ctx.fillStyle = vein.controller ? COLORS.teams[vein.controller] : COLORS.vein;
+    ctx.fillStyle =
+      state === FOG_STATE.Visible && vein.controller ? COLORS.teams[vein.controller] : COLORS.vein;
     ctx.fill();
     ctx.lineWidth = 1.5 * zoom;
     ctx.strokeStyle = COLORS.veinDark;
