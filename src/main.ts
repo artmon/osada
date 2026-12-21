@@ -231,4 +231,7 @@ function frame(now: number): void {
 requestAnimationFrame(frame);
 
 // PWA: service worker обновляется автоматически, игра работает офлайн после первой загрузки.
-registerSW({ immediate: true });
+registerSW({
+  immediate: true,
+  onRegisterError: (error) => console.error('Не удалось зарегистрировать service worker', error),
+});
