@@ -1,4 +1,5 @@
 import { Sfx } from './audio/sfx';
+import { registerSW } from 'virtual:pwa-register';
 import { Camera } from './camera/camera';
 import { createAiState, updateAi } from './game/ai';
 import { CAMERA, MAP_LAYOUT, SIMULATION, WORLD } from './game/constants';
@@ -228,3 +229,6 @@ function frame(now: number): void {
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
+
+// PWA: service worker обновляется автоматически, игра работает офлайн после первой загрузки.
+registerSW({ immediate: true });
