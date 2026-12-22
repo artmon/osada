@@ -1,9 +1,16 @@
 import { entityHp, entityOwner, findEntity, resetCombatOrders, updateCombat } from './combat';
+import {
+  createEmptyQueue,
+  demolishBuilding,
+  handleBuildCommand,
+  handleResumeBuildCommand,
+  updateConstruction,
+} from './construction';
 import { AUDIO, BUILDINGS, ECONOMY, MAP_LAYOUT, PATHFINDING, WORLD, type Rect } from './constants';
 import { recomputeControl, updateEconomy } from './economy';
 import { nearestWalkable, tileIndex, type GameMap } from './map';
 import { FlowFieldCache } from './pathfinding';
-import { cancelRecruit, createQueue, queueRecruit, updateProduction } from './production';
+import { cancelRecruit, queueRecruit, updateProduction } from './production';
 import { surrender } from './simulation';
 import type {
   Building,
@@ -66,7 +73,7 @@ export function createWorld(map: GameMap): World {
     nextId: 1,
     gold: { player: ECONOMY.startingGold, ai: ECONOMY.startingGold },
     incomePerSec: { player: 0, ai: 0 },
-    queues: { player: createQueue(), ai: createQueue() },
+    queues: { player: createEmptyQueue(), ai: createEmptyQueue() },
     controlTimer: ECONOMY.controlIntervalSec,
     outcome: 'playing',
     outcomeAtSec: null,
@@ -182,23 +189,39 @@ export function applyCommand(world: World, command: Command): void {
   }
   if (world.outcome !== 'playing') return;
 
+  if (command.type === 'build') {
+    handleBuildCommand(world, command);
+    return;
+  }
+
+  if (command.type === 'resumeBuild') {
+    handleResumeBuildCommand(world, command);
+    return;
+  }
+
+  if (command.type === 'demolish') {
+    demolishBuilding(world, command.player, command.buildingId);
+    return;
+  }
+
   if (command.type === 'stop') {
     for (const id of command.unitIds) {
       const unit = findUnit(world, id);
       if (!unit || unit.owner !== command.player || !isAlive(unit)) continue;
       unit.destination = null;
       resetCombatOrders(unit);
+      unit.buildTargetId = null;
     }
     return;
   }
 
   if (command.type === 'recruit') {
-    queueRecruit(world, command.player, command.unitType);
+    queueRecruit(world, command.player, command.unitType, command.buildingId);
     return;
   }
 
   if (command.type === 'cancelRecruit') {
-    cancelRecruit(world, command.player, command.slotIndex);
+    cancelRecruit(world, command.player, command.slotIndex, command.buildingId);
     return;
   }
 
@@ -208,6 +231,8 @@ export function applyCommand(world: World, command: Command): void {
     for (const id of command.unitIds) {
       const unit = findUnit(world, id);
       if (!unit || unit.owner !== command.player || !isAlive(unit)) continue;
+      // Строитель не выполняет боевые приказы и не теряет назначенную стройку.
+      if (unit.type === 'builder') continue;
       unit.destination = null;
       resetCombatOrders(unit);
       unit.attackTargetId = command.targetId;
@@ -226,7 +251,8 @@ export function applyCommand(world: World, command: Command): void {
     if (!unit || unit.owner !== command.player || !isAlive(unit)) continue;
     unit.destination = { col: target.col, row: target.row };
     resetCombatOrders(unit);
-    if (command.type === 'attackMove') {
+    unit.buildTargetId = null;
+    if (command.type === 'attackMove' && unit.type !== 'builder') {
       unit.attackMove = true;
       unit.attackMoveDestination = { col: target.col, row: target.row };
     }
@@ -246,6 +272,7 @@ export function updateWorld(world: World, dt: number): void {
   updateUnits(world, dt);
   updateCombat(world, dt);
   if (world.outcome !== 'playing') return;
+  updateConstruction(world, dt);
   updateEconomy(world, dt);
   updateProduction(world, dt);
   for (const unit of world.units) {

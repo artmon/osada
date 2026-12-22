@@ -16,6 +16,8 @@ export const INPUT = {
 
 export const PATHFINDING = {
   flowFieldCacheSize: 8,
+  /** С какого числа юнитов с общей целью строится flow field; меньшие группы идут по A*. */
+  flowFieldMinGroup: 4,
 } as const;
 
 export const WORLD = {
@@ -70,6 +72,11 @@ export const RENDER = {
   fogUnknownAlpha: 255,
   fogExploredRgb: [24, 34, 52] as const,
   fogExploredAlpha: 155,
+  placementValidFill: 'rgba(34, 197, 94, 0.3)',
+  placementInvalidFill: 'rgba(239, 68, 68, 0.3)',
+  placementValidStroke: '#22c55e',
+  placementInvalidStroke: '#ef4444',
+  constructionScaffoldAlpha: 0.38,
 } as const;
 
 export const COLORS = {
@@ -148,10 +155,10 @@ export const UNITS = {
     name: 'Пехота',
     shortName: 'Пехота',
     hp: 35,
-    speedTilesPerSec: 1.0,
+    speedTilesPerSec: 1.5,
     radiusTiles: 0.3,
     cost: 10,
-    buildTimeSec: 3,
+    buildTimeSec: 2,
     dps: 5,
     attackRangeTiles: 1,
     visionTiles: 5,
@@ -160,10 +167,10 @@ export const UNITS = {
     name: 'Лучники',
     shortName: 'Лучники',
     hp: 20,
-    speedTilesPerSec: 0.8,
+    speedTilesPerSec: 1.2,
     radiusTiles: 0.28,
     cost: 25,
-    buildTimeSec: 6,
+    buildTimeSec: 3,
     dps: 8,
     attackRangeTiles: 5,
     visionTiles: 7,
@@ -175,7 +182,7 @@ export const UNITS = {
     speedTilesPerSec: 2.5,
     radiusTiles: 0.38,
     cost: 40,
-    buildTimeSec: 10,
+    buildTimeSec: 5,
     dps: 6,
     attackRangeTiles: 1,
     visionTiles: 8,
@@ -184,27 +191,42 @@ export const UNITS = {
     name: 'Осадное орудие',
     shortName: 'Осадное',
     hp: 60,
-    speedTilesPerSec: 0.4,
+    speedTilesPerSec: 1.1,
     radiusTiles: 0.42,
     cost: 80,
-    buildTimeSec: 20,
+    buildTimeSec: 10,
     dps: 20,
     attackRangeTiles: 4,
+    visionTiles: 6,
+  },
+  builder: {
+    name: 'Строитель',
+    shortName: 'Строитель',
+    hp: 25,
+    speedTilesPerSec: 1.5,
+    radiusTiles: 0.3,
+    cost: 30,
+    buildTimeSec: 4,
+    dps: 0,
+    attackRangeTiles: 0,
     visionTiles: 6,
   },
 } as const satisfies Record<UnitType, UnitStats>;
 
 /** Множители урона атакующий → цель (спека §7.1). */
 export const DAMAGE_MULTIPLIERS: Record<UnitType, Record<UnitType, number>> = {
-  infantry: { infantry: 1, archer: 0.75, cavalry: 2, siege: 1.5 },
-  archer: { infantry: 1.5, archer: 1, cavalry: 0.75, siege: 1 },
-  cavalry: { infantry: 0.75, archer: 1.5, cavalry: 1, siege: 2 },
-  siege: { infantry: 0.25, archer: 0.25, cavalry: 0.25, siege: 0.25 },
+  infantry: { infantry: 1, archer: 0.75, cavalry: 2, siege: 1.5, builder: 1 },
+  archer: { infantry: 1.5, archer: 1, cavalry: 0.75, siege: 1, builder: 1 },
+  cavalry: { infantry: 0.75, archer: 1.5, cavalry: 1, siege: 2, builder: 1 },
+  siege: { infantry: 0.25, archer: 0.25, cavalry: 0.25, siege: 0.25, builder: 1 },
+  builder: { infantry: 0, archer: 0, cavalry: 0, siege: 0, builder: 0 },
 };
 
 export const COMBAT = {
   /** Автоатака/атака-движение ищут врага в радиусе дальности + 1 клетка. */
   aggressionExtraTiles: 1,
+  /** Насколько бездействующий юнит может сместиться к врагу от своей позиции, клетки. */
+  idleLeashTiles: 1,
   /** Осадное орудие наносит по постройкам ×3 урона. */
   siegeBuildingMultiplier: 3,
   /** Длительность вспышки атаки/выстрела для отрисовки, сек. */
@@ -212,10 +234,18 @@ export const COMBAT = {
 } as const;
 
 /** Порядок кнопок найма в HUD (спека §10.3). */
-export const UNIT_ORDER: readonly UnitType[] = ['infantry', 'archer', 'cavalry', 'siege'];
+export const UNIT_ORDER: readonly UnitType[] = ['infantry', 'archer', 'cavalry', 'siege', 'builder'];
 
 export const UNIT_MOVEMENT = {
   separationStrength: 0.5,
+  /** Доля бокового смещения при встрече юнитов с разными целями, чтобы разойтись. */
+  sidestepStrength: 0.5,
+  /** Прибытие в толпе (спека §15): не дальше скольких клеток пути до цели оно засчитывается. */
+  settleRadiusTiles: 5,
+  /** Сколько секунд без приближения к занятой цели завершают приказ. */
+  settleSec: 1.5,
+  /** Приближение меньше этого (клетки пути) — толкотня на месте, а не продвижение. */
+  settleProgressTiles: 0.1,
 } as const;
 
 export const SELECTION = {
@@ -228,8 +258,8 @@ export const SELECTION = {
 
 export const ECONOMY = {
   startingGold: 60,
-  castleIncomePerSec: 5,
-  veinIncomePerSec: 10,
+  castleIncomePerSec: 2,
+  veinIncomePerSec: 5,
   /** Радиус контроля жилы в клетках (от центра жилы до центра юнита). */
   veinControlRadiusTiles: 2,
   /** Период пересчёта контроля жил, сек. */
@@ -239,6 +269,14 @@ export const ECONOMY = {
 
 export const PRODUCTION = {
   queueSize: 5,
+} as const;
+
+/** Порядок кнопок построек в нижней панели (строитель). */
+export const BUILD_ORDER = ['barracks', 'stable', 'workshop', 'mine'] as const;
+
+export const CONSTRUCTION = {
+  /** Радиус работы строителя от прямоугольника постройки, клетки. */
+  workRangeTiles: 1,
 } as const;
 
 // --- ИИ (спека §12) -------------------------------------------------------------
@@ -255,6 +293,8 @@ export const AI = {
   defenseRadiusTiles: 12,
   /** Радиус сбора свободных юнитов на защиту, клетки. */
   defenseGatherRadiusTiles: 18,
+  /** Осада, стоящая не дальше этого от ворот своего замка, считается отошедшей, клетки. */
+  siegeRetreatRadiusTiles: 3,
   /** Сколько жил держит ИИ: ближайшая центральная + ближайшая к реке. */
   veinCount: 2,
   /** Максимальное расстояние жилы до русла реки в клетках (для выбора «своей у реки»). */
@@ -292,6 +332,27 @@ export const AI = {
   waveBaseArriveRadiusTiles: 3,
   /** Радиус прикрытия осады остальными бойцами, клетки. */
   waveCoverRadiusTiles: 5,
+  /** Строитель: минимум живой армии и условия найма. */
+  builderMinArmy: 2,
+  /** Армия бойцов для базовых казарм/конюшни/мастерской. */
+  baseBarracksArmy: 4,
+  baseStableArmy: 8,
+  baseWorkshopArmy: 10,
+  /** Радиус «у базы» для проверки наличия базового здания, клетки. */
+  baseBuildingRadiusTiles: 10,
+  /** Радиус поиска места под базовое здание вне кольца стен, клетки. */
+  baseBuildSearchRadiusTiles: 6,
+  /** Полоса перед своими воротами, которую ИИ не застраивает, клетки. */
+  gateClearTiles: 2,
+  /** Передовая казарма: армия, золото, радиус от своего берега моста и поиска места. */
+  forwardBarracksArmy: 12,
+  forwardBarracksGold: 120,
+  forwardBarracksBridgeRadiusTiles: 8,
+  forwardBuildSearchRadiusTiles: 8,
+  /** Осада ИИ бьёт новые постройки игрока в радиусе 8 клеток. */
+  siegeNewBuildingRadiusTiles: 8,
+  /** Оборона ИИ атакует новые постройки игрока в радиусе 12 клеток от замка. */
+  defenseNewBuildingRadiusTiles: 12,
 } as const;
 
 // --- HUD (спека §10.3) ---------------------------------------------------------
@@ -325,6 +386,7 @@ export const HUD = {
   timerPanelWidth: 112,
   timerPanelHeight: 32,
   selectionPanelWidth: 224,
+  helpButtonWidth: 104,
   soundButtonWidth: 112,
   pauseButtonWidth: 104,
   minimapWidth: 240,
@@ -388,19 +450,67 @@ export const AUDIO = {
 // --- Постройки (спека §5) -----------------------------------------------------
 
 export interface BuildingStats {
+  name: string;
   hp: number;
   cols: number;
   rows: number;
   /** Автоатака башни (спека §5); у замка и стены отсутствует. */
   attackRangeTiles?: number;
   dps?: number;
+  /** Цена и время стройки для новых зданий (у базовых отсутствуют). */
+  cost?: number;
+  buildTimeSec?: number;
+  /** Радиус обзора достроенного здания, клетки. */
+  visionTiles?: number;
+  /** Какие юниты производит здание. */
+  produces?: readonly UnitType[];
 }
 
-export const BUILDINGS = {
-  castle: { hp: 1500, cols: 4, rows: 4 },
-  tower: { hp: 250, cols: 1, rows: 1, attackRangeTiles: 6, dps: 15 },
-  wall: { hp: 150, cols: 1, rows: 1 },
-} as const satisfies Record<BuildingKind, BuildingStats>;
+export const BUILDINGS: Record<BuildingKind, BuildingStats> = {
+  castle: { name: 'Замок', hp: 900, cols: 4, rows: 4 },
+  tower: { name: 'Башня', hp: 160, cols: 1, rows: 1, attackRangeTiles: 6, dps: 10 },
+  wall: { name: 'Стена', hp: 100, cols: 1, rows: 1 },
+  barracks: {
+    name: 'Казармы',
+    hp: 300,
+    cols: 2,
+    rows: 2,
+    cost: 80,
+    buildTimeSec: 12,
+    visionTiles: 6,
+    produces: ['infantry', 'archer'] as const,
+  },
+  stable: {
+    name: 'Конюшня',
+    hp: 350,
+    cols: 2,
+    rows: 2,
+    cost: 120,
+    buildTimeSec: 15,
+    visionTiles: 6,
+    produces: ['cavalry'] as const,
+  },
+  workshop: {
+    name: 'Мастерская',
+    hp: 300,
+    cols: 2,
+    rows: 2,
+    cost: 180,
+    buildTimeSec: 20,
+    visionTiles: 6,
+    produces: ['siege'] as const,
+  },
+  mine: {
+    name: 'Шахта',
+    hp: 150,
+    cols: 1,
+    rows: 1,
+    cost: 50,
+    buildTimeSec: 8,
+    visionTiles: 5,
+    produces: [] as const,
+  },
+};
 
 // --- Раскладка карты 120×80 (спека §4) -------------------------------------
 // Все прямоугольники заданы в клетках; поворот на 180° вокруг центра карты

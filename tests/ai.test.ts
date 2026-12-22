@@ -1,7 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { createAiState, updateAi } from '../src/game/ai';
 import { AI, MAP_LAYOUT, SIMULATION, WORLD } from '../src/game/constants';
-import { createMap } from '../src/game/map';
+import {
+  canPlaceBuilding,
+  createBuildingSite,
+  handleBuildCommand,
+  rebuildBlockedTiles,
+} from '../src/game/construction';
+import { findPath } from '../src/game/pathfinding';
+import { createMap, isWalkable } from '../src/game/map';
 import { gateCells } from '../src/game/production';
 import type { Command, PlayerId, Unit, UnitType, Vein } from '../src/game/types';
 import { applyCommand, createWorld, spawnUnit, updateWorld, type World } from '../src/game/world';
@@ -105,7 +112,7 @@ describe('ИИ: цели и экономика', () => {
       world.queues.ai.orders.length = 0;
     }
     expect(orders.slice(0, 2)).toEqual(['infantry', 'infantry']);
-    const counts: Record<UnitType, number> = { infantry: 0, archer: 0, cavalry: 0, siege: 0 };
+    const counts: Record<UnitType, number> = { infantry: 0, archer: 0, cavalry: 0, siege: 0, builder: 0 };
     for (const type of orders) counts[type]++;
     expect(Math.abs(counts.infantry - 8)).toBeLessThanOrEqual(1);
     expect(Math.abs(counts.archer - 5)).toBeLessThanOrEqual(1);
@@ -146,6 +153,30 @@ describe('ИИ: защита и жилы', () => {
     expect(siege.attackTargetId).toBeNull();
     const gate = gateCells('ai')[0];
     expect(siege.destination).toEqual({ col: gate.col, row: gate.row });
+  });
+
+  it('несколько осадных орудий отходят к воротам и не получают приказ снова и снова', () => {
+    const world = freshWorld();
+    const ai = createAiState(world, 'ai');
+    world.gold.ai = 0;
+    const enemy = spawnUnit(world, 'player', 'infantry', 100, 22);
+    const sieges = [0, 1, 2, 3, 4, 5].map((i) => spawnUnit(world, 'ai', 'siege', 104 + i, 20));
+    let lateOrders = 0;
+    for (let i = 0; i < 40 / SIMULATION.stepSec; i++) {
+      for (const command of updateAi(world, ai, SIMULATION.stepSec)) {
+        if (command.type === 'move' && world.timeSec > 25) lateOrders++;
+        applyCommand(world, command);
+      }
+      updateWorld(world, SIMULATION.stepSec);
+      // Угроза стоит на месте и не гибнет: оборона длится весь тест.
+      enemy.hp = enemy.maxHp;
+      enemy.x = 100.5 * TILE;
+      enemy.y = 22.5 * TILE;
+      for (const siege of sieges) siege.hp = siege.maxHp;
+    }
+    expect(ai.defenseActive).toBe(true);
+    expect(lateOrders).toBe(0);
+    for (const siege of sieges) expect(siege.destination).toBeNull();
   });
 
   it('держит по 2 стрелка/пехотинца у каждой из двух жил', () => {
@@ -223,15 +254,15 @@ describe('ИИ: защита и жилы', () => {
   });
 });
 
-describe('ИИ: волны и атака', () => {
-  function spawnArmy(world: World, owner: PlayerId, composition: UnitType[], col = 90): Unit[] {
-    const units: Unit[] = [];
-    for (let i = 0; i < composition.length; i++) {
-      units.push(spawnUnit(world, owner, composition[i], col + (i % 10), 2 + Math.floor(i / 10)));
-    }
-    return units;
+function spawnArmy(world: World, owner: PlayerId, composition: UnitType[], col = 90): Unit[] {
+  const units: Unit[] = [];
+  for (let i = 0; i < composition.length; i++) {
+    units.push(spawnUnit(world, owner, composition[i], col + (i % 10), 2 + Math.floor(i / 10)));
   }
+  return units;
+}
 
+describe('ИИ: волны и атака', () => {
   it('армия 12 без осады не идёт волной, а с осадой — идёт атака-движением к мосту', () => {
     const world = freshWorld();
     const ai = createAiState(world, 'ai');
@@ -366,5 +397,191 @@ describe('ИИ: волны и атака', () => {
     ]);
     updateAi(world, ai, AI.thinkIntervalSec);
     expect(ai.waveActive).toBe(false);
+  });
+});
+
+describe('Постройка игрока на точке волны', () => {
+  it('волна получает новую точку и переходит мост', () => {
+    const world = freshWorld();
+    const ai = createAiState(world, 'ai');
+    world.gold.ai = 0;
+    spawnArmy(world, 'ai', [
+      'siege', 'siege', 'infantry', 'infantry', 'infantry', 'infantry', 'infantry',
+      'archer', 'archer', 'archer', 'cavalry', 'cavalry',
+    ]);
+    const step = SIMULATION.stepSec;
+    const tick = (): void => {
+      for (const command of updateAi(world, ai, step)) applyCommand(world, command);
+      updateWorld(world, step);
+    };
+    while (!ai.waveActive && world.timeSec < 5) tick();
+    const point = ai.waveBridgePoint;
+    expect(point).not.toBeNull();
+    if (!point) return;
+
+    createBuildingSite(world, 'player', 'barracks', point.col - 1, point.row);
+    expect(isWalkable(world.map, point.col, point.row, world.blockedTiles)).toBe(false);
+    while (ai.waveStage === 'bridge' && world.timeSec < 180) tick();
+    expect(ai.waveActive).toBe(true);
+    expect(ai.waveStage).not.toBe('bridge');
+  });
+});
+
+type AttackTarget = Extract<Command, { type: 'attackTarget' }>;
+
+function attackTargets(commands: Command[]): AttackTarget[] {
+  return commands.filter((command): command is AttackTarget => command.type === 'attackTarget');
+}
+
+describe('ИИ не выпадает из партии из-за построек', () => {
+  it('игрок застроил оба моста — волна пробивает проход и переходит реку', () => {
+    const world = freshWorld();
+    const ai = createAiState(world, 'ai');
+    world.gold.ai = 0;
+    for (const [col, row] of [[62, 16], [62, 18], [62, 20], [56, 59], [56, 61], [56, 63]]) {
+      expect(canPlaceBuilding(world, 'barracks', col, row)).toBe(true);
+      createBuildingSite(world, 'player', 'barracks', col, row).complete = true;
+    }
+    const gates = [gateCells('ai')[0], gateCells('player')[0]] as const;
+    expect(findPath(world.map, gates[0], gates[1], world.blockedTiles)).toBeNull();
+
+    spawnArmy(world, 'ai', [
+      'siege', 'siege', 'infantry', 'infantry', 'infantry', 'infantry', 'infantry',
+      'archer', 'archer', 'archer', 'cavalry', 'cavalry',
+    ]);
+    const step = SIMULATION.stepSec;
+    const across = (): boolean =>
+      world.units.some((unit) => unit.owner === 'ai' && unit.x < MAP_LAYOUT.river.col * TILE);
+    while (!across() && world.timeSec < 240) {
+      for (const command of updateAi(world, ai, step)) applyCommand(world, command);
+      updateWorld(world, step);
+    }
+    expect(across()).toBe(true);
+  });
+
+  it('место под здание не запирает ворота, даже когда остальные заняты', () => {
+    const world = freshWorld();
+    const ai = createAiState(world, 'ai');
+    for (const id of ai.targetVeinIds) {
+      const vein = world.veins.find((candidate) => candidate.id === id);
+      if (vein) createBuildingSite(world, 'ai', 'mine', vein.col, vein.row).complete = true;
+    }
+    // Все места на минимальном расстоянии от замка, кроме клеток перед воротами.
+    createBuildingSite(world, 'ai', 'barracks', 108, 8).complete = true;
+    createBuildingSite(world, 'ai', 'workshop', 112, 12).complete = true;
+    spawnUnit(world, 'ai', 'infantry', 104, 12);
+    for (let i = 0; i < AI.baseStableArmy; i++) spawnUnit(world, 'ai', 'infantry', 90 + i, 25);
+    spawnUnit(world, 'ai', 'builder', 100, 20);
+    world.gold.ai = 1000;
+
+    const build = updateAi(world, ai, AI.thinkIntervalSec).find(
+      (command): command is Extract<Command, { type: 'build' }> => command.type === 'build',
+    );
+    expect(build?.buildingKind).toBe('stable');
+    if (!build) return;
+    expect(handleBuildCommand(world, build)).toBe(true);
+    for (const gate of gateCells('ai')) {
+      expect(findPath(world.map, gate, gateCells('player')[0], world.blockedTiles)).not.toBeNull();
+      // Обе клетки прямо перед воротами свободны.
+      expect(isWalkable(world.map, gate.col, gate.row + 1, world.blockedTiles)).toBe(true);
+    }
+  });
+
+  it('недостижимая недостройка не занимает строителя', () => {
+    const world = freshWorld();
+    const ai = createAiState(world, 'ai');
+    const builder = spawnUnit(world, 'ai', 'builder', 100, 20);
+    const site = createBuildingSite(world, 'ai', 'barracks', 95, 25);
+    world.gold.ai = 0;
+    const resumed = (): boolean =>
+      updateAi(world, ai, AI.thinkIntervalSec).some((command) => command.type === 'resumeBuild');
+    expect(resumed()).toBe(true);
+    // Кольцо чужих зданий вокруг стройки.
+    for (const col of [93, 95, 97]) {
+      for (const row of [23, 25, 27]) {
+        if (col !== 95 || row !== 25) createBuildingSite(world, 'player', 'barracks', col, row);
+      }
+    }
+    expect(site.complete).toBe(false);
+    expect(builder.buildTargetId).toBeNull();
+    expect(resumed()).toBe(false);
+  });
+});
+
+describe('ИИ: доли найма в отдельных зданиях', () => {
+  function workshopOrder(siegeOrders: number): boolean {
+    const world = freshWorld();
+    const ai = createAiState(world, 'ai');
+    const workshop = createBuildingSite(world, 'ai', 'workshop', 100, 20);
+    workshop.complete = true;
+    spawnArmy(world, 'ai', Array.from({ length: 8 }, (): UnitType => 'infantry'));
+    ai.totalOrders = 20;
+    ai.orderCounts = { infantry: 20 - siegeOrders, archer: 0, cavalry: 0, siege: siegeOrders };
+    world.gold.ai = AI.richGold;
+    return updateAi(world, ai, AI.thinkIntervalSec).some(
+      (command) => command.type === 'recruit' && command.buildingId === workshop.id,
+    );
+  }
+
+  it('мастерская ждёт, пока осады больше целевой доли, и заказывает её при нехватке', () => {
+    expect(workshopOrder(5)).toBe(false);
+    expect(workshopOrder(1)).toBe(true);
+  });
+});
+
+describe('ИИ против новых построек игрока', () => {
+  function siegeTargetId(keep: ReadonlyArray<'wall' | 'tower'>, auxCol: number): {
+    target: number | undefined;
+    aux: number;
+    world: World;
+  } {
+    const world = freshWorld();
+    world.buildings = world.buildings.filter(
+      (b) =>
+        b.owner === 'ai' || b.kind === 'castle' || keep.some((kind) => kind === b.kind),
+    );
+    rebuildBlockedTiles(world);
+    const aux = createBuildingSite(world, 'player', 'barracks', auxCol, 60);
+    const siege = spawnUnit(world, 'ai', 'siege', 18, 60);
+    const ai = createAiState(world, 'ai');
+    ai.waveActive = true;
+    ai.waveStage = 'assault';
+    ai.waveUnitIds = [siege.id];
+    ai.waveBasePoint = { col: 10, row: 62 };
+    const command = attackTargets(updateAi(world, ai, AI.thinkIntervalSec)).find((c) =>
+      c.unitIds.includes(siege.id),
+    );
+    return { target: command?.targetId, aux: aux.id, world };
+  }
+  const kindOf = (world: World, id: number | undefined): string | undefined =>
+    world.buildings.find((b) => b.id === id)?.kind;
+
+  it('осада выбирает стену, затем башню, затем здание в радиусе 8, затем замок', () => {
+    const wall = siegeTargetId(['wall', 'tower'], 22);
+    expect(kindOf(wall.world, wall.target)).toBe('wall');
+    const tower = siegeTargetId(['tower'], 22);
+    expect(kindOf(tower.world, tower.target)).toBe('tower');
+    const near = siegeTargetId([], 22);
+    expect(near.target).toBe(near.aux);
+    const far = siegeTargetId([], 18 + AI.siegeNewBuildingRadiusTiles + 2);
+    expect(kindOf(far.world, far.target)).toBe('castle');
+  });
+
+  it('свободные бойцы сносят здание игрока в радиусе 12 от замка, дальнее не трогают', () => {
+    const run = (row: number): { ids: number[]; aux: number } => {
+      const world = freshWorld();
+      const ai = createAiState(world, 'ai');
+      world.gold.ai = 0;
+      spawnUnit(world, 'ai', 'cavalry', 105, 18);
+      const aux = createBuildingSite(world, 'player', 'barracks', 109, row);
+      return {
+        ids: attackTargets(updateAi(world, ai, AI.thinkIntervalSec)).map((c) => c.targetId),
+        aux: aux.id,
+      };
+    };
+    const near = run(20);
+    expect(near.ids).toContain(near.aux);
+    const far = run(15 + AI.defenseNewBuildingRadiusTiles + 2);
+    expect(far.ids).not.toContain(far.aux);
   });
 });

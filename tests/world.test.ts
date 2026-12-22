@@ -84,7 +84,7 @@ describe('Начальный мир', () => {
       player: ECONOMY.castleIncomePerSec,
       ai: ECONOMY.castleIncomePerSec,
     });
-    expect(UNIT_ORDER).toEqual(['infantry', 'archer', 'cavalry', 'siege']);
+    expect(UNIT_ORDER).toEqual(['infantry', 'archer', 'cavalry', 'siege', 'builder']);
   });
 });
 

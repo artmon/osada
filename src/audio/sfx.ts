@@ -70,11 +70,13 @@ export class SoundGate {
       this.budgetTime = timeSec;
       this.budgetUsed = 0;
     }
-    if (this.budgetUsed >= AUDIO.maxEventsPerTick) return false;
+    // Итог партии звучит один раз — шумный бой не должен его вытеснить.
+    const outcome = id === 'victory' || id === 'defeat';
+    if (!outcome && this.budgetUsed >= AUDIO.maxEventsPerTick) return false;
     const interval = MIN_INTERVAL_SEC[id];
     if (timeSec - this.lastPlayed[id] < interval - 1e-9) return false;
     this.lastPlayed[id] = timeSec;
-    this.budgetUsed++;
+    if (!outcome) this.budgetUsed++;
     return true;
   }
 

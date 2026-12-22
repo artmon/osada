@@ -1,7 +1,11 @@
-import type { HudLayout } from '../game/hud';
-import type { Command } from '../game/types';
+import { BUILDINGS } from '../game/constants';
+import { findOwnAliveBuilding, type HudLayout } from '../game/hud';
+import { canQueueRecruit } from '../game/production';
+import type { BuildableBuildingKind, Command } from '../game/types';
 import type { World } from '../game/world';
 import {
+  hitDemolishButton,
+  hitHelpButton,
   hitHudButton,
   hitPauseButton,
   hitQueueSlot,
@@ -9,6 +13,13 @@ import {
   hitSoundButton,
   hitSurrenderButton,
 } from './hudHit';
+
+export interface HudInputHooks {
+  getSelectedBuildingId?: () => number | null;
+  getSelectionHeight?: () => number;
+  onBeginPlacement?: (kind: BuildableBuildingKind) => void;
+  onOpenHelp?: () => void;
+}
 
 /**
  * Клики по HUD на том же canvas: кнопки найма ставят заказ в очередь,
@@ -25,6 +36,7 @@ export class HudInput {
     private readonly onToggleSound: () => void = () => {},
     private readonly onTogglePause: () => void = () => {},
     private readonly playTick: () => void = () => {},
+    private readonly hooks: HudInputHooks = {},
   ) {
     canvas.addEventListener('mousedown', this.onMouseDown);
   }
@@ -46,6 +58,14 @@ export class HudInput {
       e.preventDefault();
       this.onToggleSound();
       this.playTick();
+      return;
+    }
+
+    // Инструкция тоже доступна всегда, в том числе на экране исхода.
+    if (hitHelpButton(layout, x, y)) {
+      e.preventDefault();
+      this.playTick();
+      this.hooks.onOpenHelp?.();
       return;
     }
 
@@ -72,15 +92,45 @@ export class HudInput {
     const button = hitHudButton(layout, x, y);
     if (button) {
       e.preventDefault();
+      if (button.kind === 'recruit') {
+        if (!canQueueRecruit(world, 'player', button.unitType, layout.buildingId)) return;
+        this.playTick();
+        this.emit({
+          type: 'recruit',
+          player: 'player',
+          unitType: button.unitType,
+          ...(layout.buildingId !== null ? { buildingId: layout.buildingId } : {}),
+        });
+        return;
+      }
+      const stats = BUILDINGS[button.buildingKind];
+      if (world.gold.player < (stats.cost ?? 0)) return;
       this.playTick();
-      this.emit({ type: 'recruit', player: 'player', unitType: button.unitType });
+      this.hooks.onBeginPlacement?.(button.buildingKind);
       return;
     }
     const slot = hitQueueSlot(layout, x, y);
     if (slot >= 0) {
       e.preventDefault();
       this.playTick();
-      this.emit({ type: 'cancelRecruit', player: 'player', slotIndex: slot });
+      this.emit({
+        type: 'cancelRecruit',
+        player: 'player',
+        slotIndex: slot,
+        ...(layout.buildingId !== null ? { buildingId: layout.buildingId } : {}),
+      });
+      return;
+    }
+    const selectedBuildingId = this.hooks.getSelectedBuildingId?.() ?? null;
+    const selectedBuilding = findOwnAliveBuilding(world, selectedBuildingId);
+    const selectionHeight = this.hooks.getSelectionHeight?.() ?? 0;
+    if (
+      selectedBuilding &&
+      hitDemolishButton(layout, selectedBuilding, selectionHeight, x, y)
+    ) {
+      e.preventDefault();
+      this.playTick();
+      this.emit({ type: 'demolish', player: 'player', buildingId: selectedBuilding.id });
     }
   };
 }

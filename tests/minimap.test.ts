@@ -52,7 +52,7 @@ describe('HUD: кнопки звука и паузы', () => {
   const layout = computeHudLayout(W, HEIGHT);
 
   it('кнопки звука и паузы внутри вьюпорта, не перекрываются и доступны hit-test', () => {
-    const buttons = [layout.soundButton, layout.pauseButton, layout.surrenderButton];
+    const buttons = [layout.helpButton, layout.soundButton, layout.pauseButton, layout.surrenderButton];
     for (const r of buttons) {
       expect(r.x).toBeGreaterThanOrEqual(0);
       expect(r.y).toBeGreaterThanOrEqual(0);
@@ -94,7 +94,7 @@ describe('HUD: узкие вьюпорты без перекрытий', () => {
       expect(m.y).toBeGreaterThanOrEqual(0);
       expect(m.y + m.height).toBeLessThanOrEqual(height);
 
-      const topButtons = [layout.soundButton, layout.pauseButton, layout.surrenderButton];
+      const topButtons = [layout.helpButton, layout.soundButton, layout.pauseButton, layout.surrenderButton];
       const t = layout.timerPanel;
       for (const b of topButtons) {
         const bx = b.x < t.x + t.width && t.x < b.x + b.width;

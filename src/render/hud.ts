@@ -1,7 +1,19 @@
-import { COLORS, HUD, RENDER, UNITS } from '../game/constants';
-import { selectionPanelHeight, selectionPanelMetrics, type HudLayout } from '../game/hud';
+import { BUILDINGS, COLORS, ECONOMY, HUD, RENDER, UNITS } from '../game/constants';
+import {
+  buildingSelectionPanelMetrics,
+  findOwnAliveBuilding,
+  selectionPanelHeight,
+  selectionPanelMetrics,
+  type HudLayout,
+} from '../game/hud';
 import { canQueueRecruit } from '../game/production';
-import type { ScreenRect, Unit, UnitType } from '../game/types';
+import type {
+  BuildableBuildingKind,
+  Building,
+  ScreenRect,
+  Unit,
+  UnitType,
+} from '../game/types';
 import type { World } from '../game/world';
 
 function roundRectPath(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number): void {
@@ -71,12 +83,87 @@ export function drawUnitIcon(
       ctx.arc(cx, cy, radius * 0.8, 0, Math.PI * 2);
       ctx.rect(cx - radius * 0.15, cy - radius * 0.22, radius * 1.25, radius * 0.44);
       break;
+    case 'builder':
+      ctx.rect(cx - radius * 0.75, cy - radius * 0.75, radius * 1.5, radius * 1.5);
+      break;
   }
   ctx.fillStyle = fill;
   ctx.fill();
   ctx.lineWidth = 1;
   ctx.strokeStyle = stroke;
   ctx.stroke();
+  if (type === 'builder') {
+    ctx.beginPath();
+    ctx.moveTo(cx - radius * 0.6, cy + radius * 0.6);
+    ctx.lineTo(cx + radius * 0.65, cy - radius * 0.65);
+    ctx.strokeStyle = COLORS.vein;
+    ctx.lineWidth = Math.max(1, radius * 0.28);
+    ctx.stroke();
+  }
+}
+
+/** Иконка постройки для кнопок панели строителя. */
+export function drawBuildingIcon(
+  ctx: CanvasRenderingContext2D,
+  kind: BuildableBuildingKind,
+  cx: number,
+  cy: number,
+  radius: number,
+  fill: string,
+  stroke: string,
+): void {
+  ctx.beginPath();
+  if (kind === 'mine') {
+    ctx.moveTo(cx, cy - radius);
+    ctx.lineTo(cx + radius, cy);
+    ctx.lineTo(cx, cy + radius);
+    ctx.lineTo(cx - radius, cy);
+    ctx.closePath();
+  } else if (kind === 'stable') {
+    ctx.moveTo(cx, cy - radius);
+    ctx.lineTo(cx + radius, cy - radius * 0.25);
+    ctx.lineTo(cx + radius, cy + radius);
+    ctx.lineTo(cx - radius, cy + radius);
+    ctx.lineTo(cx - radius, cy - radius * 0.25);
+    ctx.closePath();
+  } else if (kind === 'workshop') {
+    ctx.rect(cx - radius, cy - radius * 0.7, radius * 2, radius * 1.7);
+  } else {
+    ctx.rect(cx - radius, cy - radius * 0.65, radius * 2, radius * 1.65);
+  }
+  ctx.fillStyle = fill;
+  ctx.fill();
+  ctx.lineWidth = 1;
+  ctx.strokeStyle = stroke;
+  ctx.stroke();
+
+  if (kind === 'barracks') {
+    ctx.beginPath();
+    ctx.moveTo(cx, cy - radius * 0.25);
+    ctx.lineTo(cx, cy + radius * 0.75);
+    ctx.moveTo(cx - radius * 0.4, cy + radius * 0.15);
+    ctx.lineTo(cx + radius * 0.4, cy + radius * 0.15);
+    ctx.strokeStyle = COLORS.vein;
+    ctx.stroke();
+  } else if (kind === 'stable') {
+    ctx.beginPath();
+    ctx.arc(cx, cy + radius * 0.15, radius * 0.45, Math.PI * 0.15, Math.PI * 0.85, true);
+    ctx.strokeStyle = COLORS.vein;
+    ctx.stroke();
+  } else if (kind === 'workshop') {
+    ctx.beginPath();
+    ctx.arc(cx, cy + radius * 0.15, radius * 0.35, 0, Math.PI * 2);
+    ctx.strokeStyle = COLORS.vein;
+    ctx.stroke();
+  } else {
+    ctx.beginPath();
+    ctx.moveTo(cx, cy - radius * 0.5);
+    ctx.lineTo(cx, cy + radius * 0.5);
+    ctx.moveTo(cx - radius * 0.5, cy);
+    ctx.lineTo(cx + radius * 0.5, cy);
+    ctx.strokeStyle = COLORS.vein;
+    ctx.stroke();
+  }
 }
 
 function hpColor(ratio: number): string {
@@ -86,12 +173,23 @@ function hpColor(ratio: number): string {
 }
 
 function unitStateText(unit: Unit): string {
+  if (unit.buildTargetId !== null) return 'строит';
   if (unit.attackTargetId !== null || unit.autoTargetId !== null) return 'атакует';
   if (unit.destination !== null) return 'движется';
   return 'бездействует';
 }
 
-/** HUD: золото и доход, таймер, найм, очередь, выделение, сдача и экран исхода. */
+function buildingStatusText(building: Building): string {
+  if (building.complete === false) {
+    const total = BUILDINGS[building.kind].buildTimeSec ?? 1;
+    const percent = Math.max(0, Math.min(100, Math.floor(((building.progressSec ?? 0) / total) * 100)));
+    return `Строится ${percent}%`;
+  }
+  if (building.kind === 'mine') return `Добыча +${ECONOMY.veinIncomePerSec}/с`;
+  return 'Готово';
+}
+
+/** HUD: золото и доход, таймер, найм/постройки, очередь, выделение, сдача и исход. */
 export class HudLayer {
   draw(
     ctx: CanvasRenderingContext2D,
@@ -100,6 +198,7 @@ export class HudLayer {
     layout: HudLayout,
     world: World,
     selectedIds: ReadonlySet<number>,
+    selectedBuildingId: number | null,
     attackMoveMode: boolean,
     paused = false,
     muted = false,
@@ -108,11 +207,14 @@ export class HudLayer {
     this.drawTimer(ctx, layout.timerPanel, world.timeSec);
     this.drawRecruitPanel(ctx, layout, world);
     this.drawTopButton(ctx, layout.surrenderButton, 'Сдаться', false);
+    this.drawTopButton(ctx, layout.helpButton, 'Как играть', false);
     this.drawTopButton(ctx, layout.soundButton, muted ? 'Звук: выкл' : 'Звук: вкл', muted);
     this.drawTopButton(ctx, layout.pauseButton, paused ? 'Продолжить' : 'Пауза', paused);
     this.drawHint(ctx, layout, attackMoveMode);
     if (paused && world.outcome === 'playing') this.drawPaused(ctx, viewportWidth, viewportHeight);
-    if (selectedIds.size > 0) this.drawSelectionPanel(ctx, layout.selectionPanel, world, selectedIds);
+    if (selectedIds.size > 0 || selectedBuildingId !== null) {
+      this.drawSelectionPanel(ctx, layout.selectionPanel, world, selectedIds, selectedBuildingId);
+    }
     if (world.outcome !== 'playing') {
       this.drawOutcome(ctx, viewportWidth, viewportHeight, layout, world);
     }
@@ -247,7 +349,6 @@ export class HudLayer {
     ctx.fillStyle = HUD.textMuted;
     ctx.font = `${HUD.smallFontPx}px system-ui, sans-serif`;
     ctx.fillText(`+${world.incomePerSec.player}/с`, rect.x + 44, rect.y + 39);
-    // Иконка жилы-контроля справа в панели: число контролируемых жил.
     let controlled = 0;
     for (const vein of world.veins) if (vein.controller === 'player') controlled++;
     ctx.textAlign = 'right';
@@ -266,55 +367,110 @@ export class HudLayer {
 
   private drawRecruitPanel(ctx: CanvasRenderingContext2D, layout: HudLayout, world: World): void {
     drawPanel(ctx, layout.recruitPanel);
-    const queue = world.queues.player;
+    const selectedBuilding =
+      layout.buildingId !== null ? findOwnAliveBuilding(world, layout.buildingId) : null;
+    const queue = layout.buildingId === null ? world.queues.player : selectedBuilding?.queue ?? null;
 
-    // Очередь из 5 слотов; слот 0 — текущий заказ с прогрессом.
-    for (let i = 0; i < layout.queueSlots.length; i++) {
-      const slot = layout.queueSlots[i];
-      const orderType = i < queue.orders.length ? queue.orders[i] : null;
-      roundRectPath(ctx, slot.x, slot.y, slot.width, slot.height, HUD.slotCornerRadius);
-      ctx.fillStyle = orderType ? HUD.buttonBg : 'rgba(255, 255, 255, 0.04)';
-      ctx.fill();
-      ctx.lineWidth = 1;
-      ctx.strokeStyle = orderType ? HUD.buttonBorder : 'rgba(107, 91, 69, 0.3)';
-      ctx.stroke();
+    if (layout.queueSlots.length > 0 && queue) {
+      // Очередь из 5 слотов; слот 0 — текущий заказ с прогрессом.
+      for (let i = 0; i < layout.queueSlots.length; i++) {
+        const slot = layout.queueSlots[i];
+        const orderType = i < queue.orders.length ? queue.orders[i] : null;
+        roundRectPath(ctx, slot.x, slot.y, slot.width, slot.height, HUD.slotCornerRadius);
+        ctx.fillStyle = orderType ? HUD.buttonBg : 'rgba(255, 255, 255, 0.04)';
+        ctx.fill();
+        ctx.lineWidth = 1;
+        ctx.strokeStyle = orderType ? HUD.buttonBorder : 'rgba(107, 91, 69, 0.3)';
+        ctx.stroke();
 
-      if (!orderType) {
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillStyle = HUD.textDisabled;
-        ctx.font = `${HUD.smallFontPx}px system-ui, sans-serif`;
-        ctx.fillText(`${i + 1}`, slot.x + slot.width / 2, slot.y + slot.height / 2);
-        continue;
+        if (!orderType) {
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillStyle = HUD.textDisabled;
+          ctx.font = `${HUD.smallFontPx}px system-ui, sans-serif`;
+          ctx.fillText(`${i + 1}`, slot.x + slot.width / 2, slot.y + slot.height / 2);
+          continue;
+        }
+        const iconCx = i === 0 ? slot.x + 18 : slot.x + slot.width / 2;
+        const iconCy = i === 0 ? slot.y + slot.height / 2 - 3 : slot.y + slot.height / 2;
+        drawUnitIcon(ctx, orderType, iconCx, iconCy, 9, COLORS.teams.player, HUD.text);
+
+        if (i === 0) {
+          const buildTime = UNITS[orderType].buildTimeSec;
+          const progress = buildTime > 0 ? Math.min(1, queue.progressSec / buildTime) : 1;
+          ctx.textAlign = 'left';
+          ctx.textBaseline = 'middle';
+          ctx.fillStyle = HUD.textMuted;
+          ctx.font = `${HUD.smallFontPx}px system-ui, sans-serif`;
+          ctx.fillText(queue.waitingForSlot ? 'пауза' : `${Math.round(progress * 100)}%`, slot.x + 32, slot.y + 11);
+          ctx.fillText(`${buildTime}с`, slot.x + 32, slot.y + 24);
+          const barX = slot.x + 4;
+          const barY = slot.y + slot.height - 4;
+          const barW = slot.width - 8;
+          ctx.fillStyle = 'rgba(0, 0, 0, 0.5)';
+          ctx.fillRect(barX, barY - HUD.progressBarHeightPx, barW, HUD.progressBarHeightPx);
+          ctx.fillStyle = queue.waitingForSlot ? COLORS.hpBar.medium : COLORS.vein;
+          ctx.fillRect(barX, barY - HUD.progressBarHeightPx, barW * progress, HUD.progressBarHeightPx);
+        }
       }
-      const iconCx = i === 0 ? slot.x + 18 : slot.x + slot.width / 2;
-      const iconCy = i === 0 ? slot.y + slot.height / 2 - 3 : slot.y + slot.height / 2;
-      drawUnitIcon(ctx, orderType, iconCx, iconCy, 9, COLORS.teams.player, HUD.text);
-
-      if (i === 0) {
-        const buildTime = UNITS[orderType].buildTimeSec;
-        const progress = buildTime > 0 ? Math.min(1, queue.progressSec / buildTime) : 1;
-        ctx.textAlign = 'left';
-        ctx.textBaseline = 'middle';
-        ctx.fillStyle = HUD.textMuted;
-        ctx.font = `${HUD.smallFontPx}px system-ui, sans-serif`;
-        ctx.fillText(queue.waitingForSlot ? 'пауза' : `${Math.round(progress * 100)}%`, slot.x + 32, slot.y + 11);
-        ctx.fillText(`${UNITS[orderType].buildTimeSec}с`, slot.x + 32, slot.y + 24);
-        const barX = slot.x + 4;
-        const barY = slot.y + slot.height - 4;
-        const barW = slot.width - 8;
-        ctx.fillStyle = 'rgba(0, 0, 0, 0.5)';
-        ctx.fillRect(barX, barY - HUD.progressBarHeightPx, barW, HUD.progressBarHeightPx);
-        ctx.fillStyle = queue.waitingForSlot ? COLORS.hpBar.medium : COLORS.vein;
-        ctx.fillRect(barX, barY - HUD.progressBarHeightPx, barW * progress, HUD.progressBarHeightPx);
-      }
+    } else if (layout.queueSlots.length === 0) {
+      // Вместо слотов очереди — подсказка или статус незавершённой постройки.
+      const area = layout.queueArea;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = HUD.textMuted;
+      ctx.font = `${HUD.smallFontPx}px system-ui, sans-serif`;
+      const isBuild = layout.buttons.length > 0 && layout.buttons[0].kind === 'build';
+      const text = isBuild
+        ? 'ЛКМ по карте — поставить · ПКМ/Esc — отмена'
+        : selectedBuilding
+          ? buildingStatusText(selectedBuilding)
+          : '';
+      if (text) ctx.fillText(text, area.x + area.width / 2, area.y + area.height / 2);
     }
 
-    // Кнопки найма 4 типов юнитов.
     for (const button of layout.buttons) {
       const r = button.rect;
-      const stats = UNITS[button.unitType];
-      const enabled = canQueueRecruit(world, 'player', button.unitType);
+      if (button.kind === 'recruit') {
+        const stats = UNITS[button.unitType];
+        const enabled = canQueueRecruit(world, 'player', button.unitType, layout.buildingId);
+        roundRectPath(ctx, r.x, r.y, r.width, r.height, HUD.buttonCornerRadius);
+        ctx.fillStyle = enabled ? HUD.buttonReadyBg : HUD.buttonDisabledBg;
+        ctx.fill();
+        ctx.lineWidth = 1;
+        ctx.strokeStyle = enabled ? HUD.buttonBorder : HUD.buttonDisabledBorder;
+        ctx.stroke();
+
+        const iconColor = enabled ? COLORS.teams.player : 'rgba(59, 130, 246, 0.35)';
+        drawUnitIcon(
+          ctx,
+          button.unitType,
+          r.x + 24,
+          r.y + r.height / 2,
+          HUD.iconSizePx,
+          iconColor,
+          enabled ? HUD.text : HUD.textDisabled,
+        );
+
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = enabled ? HUD.text : HUD.textDisabled;
+        ctx.font = `bold ${HUD.fontPx}px system-ui, sans-serif`;
+        ctx.fillText(stats.shortName, r.x + 46, r.y + 20);
+
+        ctx.fillStyle = enabled ? HUD.accent : HUD.textDisabled;
+        ctx.font = `${HUD.fontPx}px system-ui, sans-serif`;
+        const costText = `${stats.cost}`;
+        ctx.fillText(costText, r.x + 46, r.y + 40);
+        const costWidth = ctx.measureText(costText).width;
+        ctx.fillStyle = HUD.textMuted;
+        ctx.font = `${HUD.smallFontPx}px system-ui, sans-serif`;
+        ctx.fillText(`зол. · ${stats.buildTimeSec}с`, r.x + 46 + costWidth + 5, r.y + 40);
+        continue;
+      }
+
+      const stats = BUILDINGS[button.buildingKind];
+      const enabled = world.gold.player >= (stats.cost ?? 0);
       roundRectPath(ctx, r.x, r.y, r.width, r.height, HUD.buttonCornerRadius);
       ctx.fillStyle = enabled ? HUD.buttonReadyBg : HUD.buttonDisabledBg;
       ctx.fill();
@@ -323,22 +479,30 @@ export class HudLayer {
       ctx.stroke();
 
       const iconColor = enabled ? COLORS.teams.player : 'rgba(59, 130, 246, 0.35)';
-      drawUnitIcon(ctx, button.unitType, r.x + 24, r.y + r.height / 2, HUD.iconSizePx, iconColor, enabled ? HUD.text : HUD.textDisabled);
+      drawBuildingIcon(
+        ctx,
+        button.buildingKind,
+        r.x + 24,
+        r.y + r.height / 2,
+        HUD.iconSizePx,
+        iconColor,
+        enabled ? HUD.text : HUD.textDisabled,
+      );
 
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
       ctx.fillStyle = enabled ? HUD.text : HUD.textDisabled;
       ctx.font = `bold ${HUD.fontPx}px system-ui, sans-serif`;
-      ctx.fillText(stats.shortName, r.x + 46, r.y + 20);
+      ctx.fillText(stats.name, r.x + 46, r.y + 20);
 
       ctx.fillStyle = enabled ? HUD.accent : HUD.textDisabled;
       ctx.font = `${HUD.fontPx}px system-ui, sans-serif`;
-      const costText = `${stats.cost}`;
+      const costText = `${stats.cost ?? 0}`;
       ctx.fillText(costText, r.x + 46, r.y + 40);
       const costWidth = ctx.measureText(costText).width;
       ctx.fillStyle = HUD.textMuted;
       ctx.font = `${HUD.smallFontPx}px system-ui, sans-serif`;
-      ctx.fillText(`зол. · ${stats.buildTimeSec}с`, r.x + 46 + costWidth + 5, r.y + 40);
+      ctx.fillText(`зол. · ${stats.buildTimeSec ?? 0}с`, r.x + 46 + costWidth + 5, r.y + 40);
     }
   }
 
@@ -353,11 +517,22 @@ export class HudLayer {
       ctx.fillText('Атака-движение: укажите точку (ЛКМ) · Esc — отмена', x, y);
       return;
     }
-    ctx.fillText('ЛКМ — выделение · ПКМ — идти/атака · A+ЛКМ — атака-движение · S — стоп', x, y);
+    ctx.fillText('ЛКМ — выделить / приказ · ПКМ — снять выделение', x, y);
+    const lineStep = RENDER.hintFontPx + HUD.hintGap;
     ctx.fillText(
-      'Ctrl+A — все · Ctrl+1–9 — отряды · колесо — зум',
+      'ПКМ с зажатием — таскать карту · Q+ЛКМ — атака-движение · Space — стоп',
       x,
-      y + RENDER.hintFontPx + HUD.hintGap,
+      y + lineStep,
+    );
+    ctx.fillText(
+      'Строитель: выделите и выберите постройку; ЛКМ по своей стройке — продолжить',
+      x,
+      y + lineStep * 2,
+    );
+    ctx.fillText(
+      'WASD / стрелки — камера · Ctrl+A — все · Ctrl+1–9 — отряды · колесо — зум',
+      x,
+      y + lineStep * 3,
     );
   }
 
@@ -366,12 +541,19 @@ export class HudLayer {
     rect: ScreenRect,
     world: World,
     selectedIds: ReadonlySet<number>,
+    selectedBuildingId: number | null,
   ): void {
+    const building = findOwnAliveBuilding(world, selectedBuildingId);
+    if (building) {
+      this.drawBuildingPanel(ctx, rect, building);
+      return;
+    }
+
     const selected: Unit[] = [];
     for (const unit of world.units) {
       if (unit.owner === 'player' && selectedIds.has(unit.id) && unit.hp > 0) selected.push(unit);
     }
-    const panelHeight = selectionPanelHeight(world, selectedIds);
+    const panelHeight = selectionPanelHeight(world, selectedIds, selectedBuildingId);
     if (selected.length === 0 || panelHeight === 0) return;
 
     const counts = new Map<UnitType, number>();
@@ -423,6 +605,55 @@ export class HudLayer {
       ctx.fillText(`HP: ${Math.ceil(hp)}/${maxHp}`, right, y);
     }
     this.drawHpBar(ctx, left, rect.y + metrics.barY, right - left, hp, maxHp);
+  }
+
+  private drawBuildingPanel(
+    ctx: CanvasRenderingContext2D,
+    rect: ScreenRect,
+    building: Building,
+  ): void {
+    const metrics = buildingSelectionPanelMetrics(rect, building);
+    drawPanel(ctx, { x: rect.x, y: rect.y, width: rect.width, height: metrics.height });
+    const left = rect.x + HUD.panelPadding;
+    const right = rect.x + rect.width - HUD.panelPadding;
+
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'top';
+    ctx.fillStyle = HUD.text;
+    ctx.font = `bold ${HUD.titleFontPx}px system-ui, sans-serif`;
+    ctx.fillText(BUILDINGS[building.kind].name, left, rect.y + HUD.panelPadding);
+
+    ctx.font = `${HUD.fontPx}px system-ui, sans-serif`;
+    ctx.fillStyle = HUD.textMuted;
+    ctx.fillText(buildingStatusText(building), left, rect.y + metrics.statusOffsetY);
+
+    ctx.textAlign = 'right';
+    ctx.fillStyle = HUD.text;
+    ctx.fillText(`HP: ${Math.ceil(building.hp)}/${building.maxHp}`, right, rect.y + metrics.hpOffsetY);
+
+    this.drawHpBar(
+      ctx,
+      left,
+      rect.y + metrics.barOffsetY,
+      right - left,
+      building.hp,
+      building.maxHp,
+    );
+
+    if (metrics.demolishButton) {
+      const b = metrics.demolishButton;
+      roundRectPath(ctx, b.x, b.y, b.width, b.height, HUD.buttonCornerRadius);
+      ctx.fillStyle = HUD.buttonBg;
+      ctx.fill();
+      ctx.lineWidth = 1;
+      ctx.strokeStyle = HUD.buttonBorder;
+      ctx.stroke();
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = HUD.text;
+      ctx.font = `${HUD.fontPx}px system-ui, sans-serif`;
+      ctx.fillText('Снести', b.x + b.width / 2, b.y + b.height / 2 + 1);
+    }
   }
 
   private drawHpBar(

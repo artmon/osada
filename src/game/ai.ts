@@ -1,9 +1,20 @@
-import { AI, MAP_LAYOUT, PRODUCTION, UNITS, WORLD } from './constants';
+import { AI, BUILDINGS, COMBAT, MAP_LAYOUT, PRODUCTION, UNITS, WORLD } from './constants';
 import { blockingBuilding } from './combat';
+import { buildingFootprintTiles, canPlaceBuilding, canReachSite, isBuildingComplete, isProductionBuildingKind } from './construction';
 import { gateCells } from './production';
 import { findPath } from './pathfinding';
-import { isWalkable, nearestWalkable } from './map';
-import type { Building, Command, PlayerId, TilePoint, Unit, UnitType, Vein } from './types';
+import { isWalkable, nearestWalkable, tileIndex } from './map';
+import type {
+  BuildableBuildingKind,
+  Building,
+  CombatUnitType,
+  Command,
+  PlayerId,
+  TilePoint,
+  Unit,
+  UnitType,
+  Vein,
+} from './types';
 import type { World } from './world';
 
 const EPS = 1e-6;
@@ -30,8 +41,8 @@ export interface AiState {
   /** Задержка реакции на угрозу у замка, сек; null — таймер не запущен. */
   defenseDelayLeft: number | null;
   defenseActive: boolean;
-  /** Всего заказов и по типам (для целевых долей состава). */
-  orderCounts: Record<UnitType, number>;
+  /** Всего боевых заказов и по типам (для целевых долей состава; строитель не входит). */
+  orderCounts: Record<CombatUnitType, number>;
   totalOrders: number;
   waveActive: boolean;
   waveStage: AiWaveStage | null;
@@ -46,13 +57,20 @@ function opponentOf(owner: PlayerId): PlayerId {
   return owner === 'player' ? 'ai' : 'player';
 }
 
-function unitTypes(): readonly UnitType[] {
+function unitTypes(): readonly CombatUnitType[] {
   return ['infantry', 'archer', 'cavalry', 'siege'];
 }
 
-function emptyOrderCounts(): Record<UnitType, number> {
+function emptyOrderCounts(): Record<CombatUnitType, number> {
   return { infantry: 0, archer: 0, cavalry: 0, siege: 0 };
 }
+
+const NEW_BUILDING_KINDS: ReadonlySet<string> = new Set([
+  'barracks',
+  'stable',
+  'workshop',
+  'mine',
+]);
 
 function findCastle(world: World, owner: PlayerId): Building | null {
   for (const building of world.buildings) {
@@ -82,9 +100,31 @@ function tileOfUnit(unit: Unit): TilePoint {
 function aliveUnits(world: World, owner: PlayerId): Unit[] {
   const result: Unit[] = [];
   for (const unit of world.units) {
-    if (unit.owner === owner && unit.hp > 0) result.push(unit);
+    if (unit.owner === owner && unit.hp > 0 && unit.type !== 'builder') result.push(unit);
   }
   return result;
+}
+
+function aliveBuilders(world: World, owner: PlayerId): Unit[] {
+  const result: Unit[] = [];
+  for (const unit of world.units) {
+    if (unit.owner === owner && unit.hp > 0 && unit.type === 'builder') result.push(unit);
+  }
+  return result;
+}
+
+function queuedBuilderCount(world: World, owner: PlayerId): number {
+  let count = 0;
+  for (const order of world.queues[owner].orders) {
+    if (order === 'builder') count++;
+  }
+  for (const building of world.buildings) {
+    if (building.owner !== owner || building.hp <= 0 || !building.queue) continue;
+    for (const order of building.queue.orders) {
+      if (order === 'builder') count++;
+    }
+  }
+  return count;
 }
 
 function findVein(world: World, id: number): Vein | null {
@@ -197,7 +237,7 @@ function findNearestThreat(world: World, ai: AiState, castle: Building): Unit | 
   let best: Unit | null = null;
   let bestDist = Infinity;
   for (const unit of world.units) {
-    if (unit.owner !== ai.opponent || unit.hp <= 0) continue;
+    if (unit.owner !== ai.opponent || unit.hp <= 0 || unit.type === 'builder') continue;
     const dist = distanceToBuildingPx(castle, unit.x, unit.y);
     if (dist > radiusPx + EPS) continue;
     if (dist < bestDist - EPS || (Math.abs(dist - bestDist) <= EPS && best && unit.id < best.id)) {
@@ -213,7 +253,10 @@ function generateDefenseCommands(world: World, ai: AiState, commands: Command[])
   const castle = findCastle(world, ai.owner);
   if (!castle) return;
   const threat = findNearestThreat(world, ai, castle);
-  if (!threat) return;
+  if (!threat) {
+    generateAuxDefenseCommands(world, ai, commands);
+    return;
+  }
   const gatherPx = AI.defenseGatherRadiusTiles * TILE;
   const gate = gateCells(ai.owner)[0];
   const attackIds: number[] = [];
@@ -225,8 +268,8 @@ function generateDefenseCommands(world: World, ai: AiState, commands: Command[])
     if (dist > gatherPx + EPS) continue;
 
     if (unit.type === 'siege') {
-      const atGateTile = tileOfUnit(unit);
-      const atGate = atGateTile.col === gate.col && atGateTile.row === gate.row;
+      // Клетка ворот вмещает одного: остальные останавливаются рядом (спека §15).
+      const atGate = distanceTiles(unit.x, unit.y, gate.col, gate.row) <= AI.siegeRetreatRadiusTiles + EPS;
       const movingToGate =
         unit.destination !== null &&
         unit.destination.col === gate.col &&
@@ -399,19 +442,46 @@ function generateVeinCommands(world: World, ai: AiState, commands: Command[]): v
   }
 }
 
-function pickNextRecruitType(world: World, ai: AiState): UnitType | null {
-  const queue = world.queues[ai.owner];
-  if (queue.orders.length >= PRODUCTION.queueSize) return null;
-  if (!findCastle(world, ai.owner)) return null;
+function isCombatType(type: UnitType): type is CombatUnitType {
+  return type !== 'builder';
+}
 
-  const aliveCount = aliveUnits(world, ai.owner).length;
-  const effectiveArmy = aliveCount + queue.orders.length;
-  const siegeAllowed = effectiveArmy >= AI.siegeMinArmy;
+function allowedCombatTypes(kind: Building['kind']): readonly CombatUnitType[] {
+  if (kind === 'castle') return unitTypes();
+  const produces = BUILDINGS[kind].produces ?? [];
+  return produces.filter(isCombatType);
+}
 
-  if (ai.totalOrders < AI.firstInfantryCount) return 'infantry';
+function queuedCombatOrderCount(world: World, owner: PlayerId): number {
+  let count = 0;
+  for (const order of world.queues[owner].orders) {
+    if (isCombatType(order)) count++;
+  }
+  for (const building of world.buildings) {
+    if (building.owner !== owner || building.hp <= 0 || !building.queue) continue;
+    if (!isBuildingComplete(building)) continue;
+    for (const order of building.queue.orders) {
+      if (isCombatType(order)) count++;
+    }
+  }
+  return count;
+}
+
+function pickNextRecruitType(
+  world: World,
+  ai: AiState,
+  allowed: readonly CombatUnitType[],
+  effectiveArmy: number,
+  queueEmpty: boolean,
+  nextTotal: number,
+  skipSurplus: boolean,
+): CombatUnitType | null {
+  const siegeAllowed = effectiveArmy >= AI.siegeMinArmy && allowed.includes('siege');
+
+  if (ai.totalOrders < AI.firstInfantryCount && allowed.includes('infantry')) return 'infantry';
 
   if (
-    queue.orders.length === 0 &&
+    queueEmpty &&
     world.gold[ai.owner] > AI.richGold &&
     siegeAllowed &&
     world.gold[ai.owner] >= UNITS.siege.cost
@@ -419,12 +489,13 @@ function pickNextRecruitType(world: World, ai: AiState): UnitType | null {
     return 'siege';
   }
 
-  const nextTotal = ai.totalOrders + 1;
-  let best: UnitType | null = null;
+  let best: CombatUnitType | null = null;
   let bestDeficit = -Infinity;
   for (const type of unitTypes()) {
+    if (!allowed.includes(type)) continue;
     if (type === 'siege' && !siegeAllowed) continue;
     const deficit = AI.composition[type] * nextTotal - ai.orderCounts[type];
+    if (skipSurplus && deficit <= EPS) continue;
     if (deficit > bestDeficit + EPS) {
       bestDeficit = deficit;
       best = type;
@@ -433,13 +504,398 @@ function pickNextRecruitType(world: World, ai: AiState): UnitType | null {
   return best;
 }
 
-function generateRecruitCommand(world: World, ai: AiState, commands: Command[]): void {
-  const type = pickNextRecruitType(world, ai);
-  if (!type) return;
-  if (world.gold[ai.owner] < UNITS[type].cost) return;
-  ai.orderCounts[type]++;
-  ai.totalOrders++;
-  commands.push({ type: 'recruit', player: ai.owner, unitType: type });
+interface Budget {
+  gold: number;
+}
+
+/**
+ * Параллельные очереди ИИ: замок и все достроенные новые производственные
+ * здания независимо заказывают разрешённые типы по целевым долям состава.
+ */
+function generateRecruitCommands(
+  world: World,
+  ai: AiState,
+  commands: Command[],
+  budget: Budget,
+  effectiveArmyBase: number,
+  castleReserveSlots: number,
+): number {
+  const castle = findCastle(world, ai.owner);
+  interface Source {
+    building: Building | null;
+    queue: World['queues'][PlayerId];
+    allowed: readonly CombatUnitType[];
+  }
+  const sources: Source[] = [];
+  if (castle) {
+    sources.push({
+      building: null,
+      queue: world.queues[ai.owner],
+      allowed: allowedCombatTypes('castle'),
+    });
+  }
+  for (const building of world.buildings) {
+    if (
+      building.owner !== ai.owner ||
+      building.hp <= 0 ||
+      building.kind === 'castle' ||
+      !isProductionBuildingKind(building.kind) ||
+      !isBuildingComplete(building) ||
+      !building.queue
+    ) {
+      continue;
+    }
+    sources.push({
+      building,
+      queue: building.queue,
+      allowed: allowedCombatTypes(building.kind),
+    });
+  }
+
+  let pendingOrders = 0;
+  let pendingCastleOrders = 0;
+  for (const source of sources) {
+    if (source.allowed.length === 0) continue;
+    const capacity =
+      source.building === null
+        ? PRODUCTION.queueSize - Math.min(castleReserveSlots, PRODUCTION.queueSize)
+        : PRODUCTION.queueSize;
+    if (source.queue.orders.length >= capacity) continue;
+    // У замка учитываем уже добавленные в этом тике заказы (их максимум один).
+    const queueEmpty = source.queue.orders.length === 0 && pendingOrders === 0;
+    const effectiveArmy = effectiveArmyBase + pendingOrders;
+    const type = pickNextRecruitType(
+      world,
+      ai,
+      source.allowed,
+      effectiveArmy,
+      queueEmpty,
+      ai.totalOrders + 1,
+      // Замок умеет всё и заказывает всегда; здание ждёт, пока его типы снова в дефиците.
+      source.building !== null,
+    );
+    if (!type) continue;
+    const cost = UNITS[type].cost;
+    if (budget.gold < cost) continue;
+    budget.gold -= cost;
+    ai.orderCounts[type]++;
+    ai.totalOrders++;
+    pendingOrders++;
+    if (source.building === null) pendingCastleOrders++;
+    commands.push({
+      type: 'recruit',
+      player: ai.owner,
+      unitType: type,
+      ...(source.building ? { buildingId: source.building.id } : {}),
+    });
+  }
+  return pendingCastleOrders;
+}
+
+function builderHireEligible(world: World, ai: AiState): boolean {
+  if (aliveBuilders(world, ai.owner).length > 0) return false;
+  if (queuedBuilderCount(world, ai.owner) > 0) return false;
+  if (aliveUnits(world, ai.owner).length < AI.builderMinArmy) return false;
+  if (world.gold[ai.owner] < UNITS.builder.cost) return false;
+  if (!findCastle(world, ai.owner)) return false;
+  return world.queues[ai.owner].orders.length < PRODUCTION.queueSize;
+}
+
+function generateBuilderHireCommand(ai: AiState, commands: Command[]): void {
+  // Стоимость строителя уже зарезервирована в бюджете производства.
+  commands.push({ type: 'recruit', player: ai.owner, unitType: 'builder' });
+}
+
+function tileDistanceBetween(ax: number, ay: number, bx: number, by: number): number {
+  return Math.hypot(ax - bx, ay - by);
+}
+
+function buildingCenterTile(building: Building): { col: number; row: number } {
+  return { col: building.col + building.cols / 2, row: building.row + building.rows / 2 };
+}
+
+function hasOwnBuildingNear(
+  world: World,
+  owner: PlayerId,
+  kinds: readonly Building['kind'][],
+  originCol: number,
+  originRow: number,
+  radiusTiles: number,
+): boolean {
+  for (const building of world.buildings) {
+    if (building.owner !== owner || building.hp <= 0) continue;
+    if (!kinds.includes(building.kind)) continue;
+    const c = buildingCenterTile(building);
+    if (tileDistanceBetween(c.col, c.row, originCol, originRow) <= radiusTiles + EPS) return true;
+  }
+  return false;
+}
+
+function footprintOverlapsRect(
+  col: number,
+  row: number,
+  cols: number,
+  rows: number,
+  rect: { col: number; row: number; cols: number; rows: number },
+): boolean {
+  return (
+    col < rect.col + rect.cols &&
+    col + cols > rect.col &&
+    row < rect.row + rect.rows &&
+    row + rows > rect.row
+  );
+}
+
+/** Препятствия без построек противника: их можно сломать, свои ИИ не сносит. */
+function tilesWithoutOpponent(world: World, owner: PlayerId): Set<number> {
+  const blocked = new Set(world.blockedTiles);
+  for (const building of world.buildings) {
+    if (building.owner === owner) continue;
+    for (const tile of buildingFootprintTiles(building.col, building.row, building.cols, building.rows)) {
+      blocked.delete(tileIndex(world.map, tile.col, tile.row));
+    }
+  }
+  return blocked;
+}
+
+/** Полоса перед своими воротами: здание здесь заперло бы выход из замка. */
+function gateApron(owner: PlayerId): { col: number; row: number; cols: number; rows: number } {
+  const { gate, castle } = MAP_LAYOUT.bases[owner];
+  const row = gate.row > castle.row ? gate.row + gate.rows : gate.row - AI.gateClearTiles;
+  return { col: gate.col, row, cols: gate.cols, rows: AI.gateClearTiles };
+}
+
+/** Останется ли после постройки путь от своих ворот до ворот противника. */
+function keepsWayOut(
+  world: World,
+  owner: PlayerId,
+  spot: TilePoint,
+  stats: { cols: number; rows: number },
+): boolean {
+  const blocked = tilesWithoutOpponent(world, owner);
+  for (const tile of buildingFootprintTiles(spot.col, spot.row, stats.cols, stats.rows)) {
+    blocked.add(tileIndex(world.map, tile.col, tile.row));
+  }
+  return findPath(world.map, gateCells(owner)[0], gateCells(opponentOf(owner))[0], blocked) !== null;
+}
+
+/**
+ * Детерминированный поиск места рядом с точкой: вне кольца своих стен, не перед воротами,
+ * достижимо для строителя и не перекрывает выход с базы.
+ */
+function findPlacementSpot(
+  world: World,
+  builder: Unit,
+  kind: BuildableBuildingKind,
+  originCol: number,
+  originRow: number,
+  radiusTiles: number,
+): TilePoint | null {
+  const stats = BUILDINGS[kind];
+  const owner = builder.owner;
+  const avoid = [MAP_LAYOUT.bases[owner].outer, gateApron(owner)];
+  const span = Math.ceil(radiusTiles);
+  const spots: Array<TilePoint & { dist: number }> = [];
+  for (let row = Math.floor(originRow) - span; row <= Math.floor(originRow) + span; row++) {
+    for (let col = Math.floor(originCol) - span; col <= Math.floor(originCol) + span; col++) {
+      if (avoid.some((rect) => footprintOverlapsRect(col, row, stats.cols, stats.rows, rect))) continue;
+      const dist = tileDistanceBetween(
+        col + stats.cols / 2,
+        row + stats.rows / 2,
+        originCol,
+        originRow,
+      );
+      if (dist > radiusTiles + EPS) continue;
+      if (canPlaceBuilding(world, kind, col, row)) spots.push({ col, row, dist });
+    }
+  }
+  spots.sort((a, b) =>
+    Math.abs(a.dist - b.dist) > EPS ? a.dist - b.dist : a.row - b.row || a.col - b.col,
+  );
+  const spot = spots.find(
+    (candidate) =>
+      canReachSite(world, builder, { ...candidate, cols: stats.cols, rows: stats.rows }) &&
+      keepsWayOut(world, owner, candidate, stats),
+  );
+  return spot ? { col: spot.col, row: spot.row } : null;
+}
+
+/** Точка своего берега у ближайшего к базе моста. */
+function ownBridgeShoreCell(world: World, owner: PlayerId): TilePoint {
+  const base = MAP_LAYOUT.bases[owner];
+  const cx = base.castle.col + base.castle.cols / 2;
+  const cy = base.castle.row + base.castle.rows / 2;
+  let best: { col: number; row: number; cols: number; rows: number } = MAP_LAYOUT.bridges[0];
+  let bestDist = Infinity;
+  for (const bridge of MAP_LAYOUT.bridges) {
+    const dist = Math.hypot(bridge.col + bridge.cols / 2 - cx, bridge.row + bridge.rows / 2 - cy);
+    if (dist < bestDist - EPS) {
+      bestDist = dist;
+      best = bridge;
+    }
+  }
+  const shoreCol = owner === 'ai' ? best.col + best.cols : best.col - 1;
+  const shoreRow = best.row + Math.floor(best.rows / 2);
+  return (
+    nearestWalkable(world.map, shoreCol, shoreRow, world.blockedTiles) ?? {
+      col: shoreCol,
+      row: shoreRow,
+    }
+  );
+}
+
+/** Своя недостройка, до которой строитель может дойти: недостижимая заняла бы его навсегда. */
+function findUnfinishedOwnBuilding(world: World, builder: Unit): Building | null {
+  for (const building of world.buildings) {
+    if (building.owner !== builder.owner || building.hp <= 0 || building.complete !== false) continue;
+    if (canReachSite(world, builder, building)) return building;
+  }
+  return null;
+}
+
+/**
+ * Задачи свободного строителя ИИ (один приказ за тик мышления):
+ * 1) продолжить свою стройку; 2) шахта на целевой жиле; 3) базовые казармы/
+ * конюшня/мастерская; 4) передовая казарма у своего берега моста.
+ */
+function generateBuilderTaskCommands(
+  world: World,
+  ai: AiState,
+  commands: Command[],
+  budget: Budget,
+): void {
+  const builders = aliveBuilders(world, ai.owner);
+  const builder = builders.find((unit) => unit.buildTargetId === null && unit.destination === null);
+  if (!builder) return;
+
+  // 1. Продолжить недостроенную свою постройку.
+  const unfinished = findUnfinishedOwnBuilding(world, builder);
+  if (unfinished) {
+    commands.push({
+      type: 'resumeBuild',
+      player: ai.owner,
+      builderIds: [builder.id],
+      buildingId: unfinished.id,
+    });
+    return;
+  }
+
+  const castle = findCastle(world, ai.owner);
+  if (!castle) return;
+  const castleCenter = buildingCenterTile(castle);
+  const army = aliveUnits(world, ai.owner).length;
+
+  // 2. Шахты на целевых жилах.
+  for (const veinId of ai.targetVeinIds) {
+    const vein = findVein(world, veinId);
+    if (!vein) continue;
+    let occupied = false;
+    for (const building of world.buildings) {
+      if (building.hp <= 0) continue;
+      if (
+        vein.col >= building.col &&
+        vein.col < building.col + building.cols &&
+        vein.row >= building.row &&
+        vein.row < building.row + building.rows
+      ) {
+        occupied = true;
+        break;
+      }
+    }
+    if (occupied) continue;
+    const cost = BUILDINGS.mine.cost ?? 0;
+    if (budget.gold < cost) continue;
+    if (!canPlaceBuilding(world, 'mine', vein.col, vein.row)) continue;
+    if (!canReachSite(world, builder, { col: vein.col, row: vein.row, cols: 1, rows: 1 })) continue;
+    budget.gold -= cost;
+    commands.push({
+      type: 'build',
+      player: ai.owner,
+      builderIds: [builder.id],
+      buildingKind: 'mine',
+      col: vein.col,
+      row: vein.row,
+    });
+    return;
+  }
+
+  // 3. Базовые производственные здания вне кольца стен.
+  const baseChecks: Array<{ kind: BuildableBuildingKind; minArmy: number }> = [
+    { kind: 'barracks', minArmy: AI.baseBarracksArmy },
+    { kind: 'stable', minArmy: AI.baseStableArmy },
+    { kind: 'workshop', minArmy: AI.baseWorkshopArmy },
+  ];
+  for (const check of baseChecks) {
+    if (army < check.minArmy) continue;
+    if (
+      hasOwnBuildingNear(
+        world,
+        ai.owner,
+        [check.kind],
+        castleCenter.col,
+        castleCenter.row,
+        AI.baseBuildingRadiusTiles,
+      )
+    ) {
+      continue;
+    }
+    const cost = BUILDINGS[check.kind].cost ?? 0;
+    if (budget.gold < cost) continue;
+    const spot = findPlacementSpot(
+      world,
+      builder,
+      check.kind,
+      castleCenter.col,
+      castleCenter.row,
+      AI.baseBuildSearchRadiusTiles,
+    );
+    if (!spot) continue;
+    budget.gold -= cost;
+    commands.push({
+      type: 'build',
+      player: ai.owner,
+      builderIds: [builder.id],
+      buildingKind: check.kind,
+      col: spot.col,
+      row: spot.row,
+    });
+    return;
+  }
+
+  // 4. Передовая казарма у своего берега ближайшего моста.
+  if (army >= AI.forwardBarracksArmy && budget.gold >= AI.forwardBarracksGold) {
+    const shore = ownBridgeShoreCell(world, ai.owner);
+    if (
+      !hasOwnBuildingNear(
+        world,
+        ai.owner,
+        ['barracks'],
+        shore.col,
+        shore.row,
+        AI.forwardBarracksBridgeRadiusTiles,
+      )
+    ) {
+      const spot = findPlacementSpot(
+        world,
+        builder,
+        'barracks',
+        shore.col,
+        shore.row,
+        AI.forwardBuildSearchRadiusTiles,
+      );
+      if (spot) {
+        budget.gold -= BUILDINGS.barracks.cost ?? 0;
+        commands.push({
+          type: 'build',
+          player: ai.owner,
+          builderIds: [builder.id],
+          buildingKind: 'barracks',
+          col: spot.col,
+          row: spot.row,
+        });
+      }
+    }
+  }
 }
 
 /** Ближайший к своей базе мост и клетка на дальнем (противоположном) берегу в сторону врага. */
@@ -547,6 +1003,56 @@ function maybeLaunchWave(world: World, ai: AiState, commands: Command[]): void {
   launchWave(world, ai, commands);
 }
 
+function findNearestEnemyAuxBuilding(
+  world: World,
+  ai: AiState,
+  castle: Building,
+): Building | null {
+  const radius = AI.defenseNewBuildingRadiusTiles * TILE;
+  let best: Building | null = null;
+  let bestDist = Infinity;
+  for (const building of world.buildings) {
+    if (building.owner !== ai.opponent || building.hp <= 0) continue;
+    if (!NEW_BUILDING_KINDS.has(building.kind)) continue;
+    const cx = (building.col + building.cols / 2) * TILE;
+    const cy = (building.row + building.rows / 2) * TILE;
+    const dist = distanceToBuildingPx(castle, cx, cy);
+    if (dist > radius + EPS) continue;
+    if (
+      dist < bestDist - EPS ||
+      (Math.abs(dist - bestDist) <= EPS && best && building.id < best.id)
+    ) {
+      best = building;
+      bestDist = dist;
+    }
+  }
+  return best;
+}
+
+/** Свободные бойцы ИИ атакуют вражескую новую постройку рядом с замком. */
+function generateAuxDefenseCommands(world: World, ai: AiState, commands: Command[]): void {
+  const castle = findCastle(world, ai.owner);
+  if (!castle) return;
+  const target = findNearestEnemyAuxBuilding(world, ai, castle);
+  if (!target) return;
+  const gatherPx = AI.defenseGatherRadiusTiles * TILE;
+  const attackIds: number[] = [];
+  for (const unit of world.units) {
+    if (unit.owner !== ai.owner || unit.hp <= 0 || unit.type === 'builder') continue;
+    if (distanceToBuildingPx(castle, unit.x, unit.y) > gatherPx + EPS) continue;
+    if (unit.destination !== null || unit.attackTargetId !== null || unit.attackMove) continue;
+    attackIds.push(unit.id);
+  }
+  if (attackIds.length > 0) {
+    commands.push({
+      type: 'attackTarget',
+      player: ai.owner,
+      unitIds: attackIds,
+      targetId: target.id,
+    });
+  }
+}
+
 function selectSiegeTarget(
   world: World,
   siege: Unit,
@@ -567,6 +1073,25 @@ function selectSiegeTarget(
     }
   }
   if (bestTower) return bestTower;
+
+  // Ближайшая вражеская новая постройка в радиусе 8 клеток от осады.
+  let bestNew: Building | null = null;
+  let bestNewDist = Infinity;
+  const newRadius = AI.siegeNewBuildingRadiusTiles * TILE;
+  for (const building of world.buildings) {
+    if (building.owner !== opponent || building.hp <= 0) continue;
+    if (!NEW_BUILDING_KINDS.has(building.kind)) continue;
+    const dist = distanceToBuildingPx(building, siege.x, siege.y);
+    if (dist > newRadius + EPS) continue;
+    if (
+      dist < bestNewDist - EPS ||
+      (Math.abs(dist - bestNewDist) <= EPS && bestNew && building.id < bestNew.id)
+    ) {
+      bestNew = building;
+      bestNewDist = dist;
+    }
+  }
+  if (bestNew) return bestNew;
   return castle;
 }
 
@@ -661,9 +1186,122 @@ function pruneWave(world: World, ai: AiState): Unit[] {
   return aliveWave;
 }
 
+function walkableWavePoint(world: World, point: TilePoint | null): TilePoint | null {
+  if (!point || isWalkable(world.map, point.col, point.row, world.blockedTiles)) return point;
+  return nearestWalkable(world.map, point.col, point.row, world.blockedTiles);
+}
+
+interface Breach {
+  building: Building;
+  /** Свободная клетка вплотную к зданию, до которой можно дойти. */
+  approach: TilePoint;
+}
+
+/** Первая постройка противника на пути к точке, если обойти его постройки нельзя. */
+function findBreach(world: World, ai: AiState, from: TilePoint, point: TilePoint): Breach | null {
+  const path = findPath(world.map, from, point, tilesWithoutOpponent(world, ai.owner));
+  if (!path) return null;
+  for (let i = 1; i < path.length; i++) {
+    const cell = path[i];
+    if (!world.blockedTiles.has(tileIndex(world.map, cell.col, cell.row))) continue;
+    const building = world.buildings.find(
+      (candidate) =>
+        candidate.hp > 0 &&
+        cell.col >= candidate.col &&
+        cell.col < candidate.col + candidate.cols &&
+        cell.row >= candidate.row &&
+        cell.row < candidate.row + candidate.rows,
+    );
+    return building ? { building, approach: path[i - 1] } : null;
+  }
+  return null;
+}
+
+function isHeadingTo(unit: Unit, point: TilePoint): boolean {
+  return (
+    unit.attackMove &&
+    unit.attackMoveDestination !== null &&
+    unit.attackMoveDestination.col === point.col &&
+    unit.attackMoveDestination.row === point.row
+  );
+}
+
+/**
+ * Повести бойцов волны к точке атакой-движением (кто уже идёт — не трогаем). Если игрок
+ * застроил все пути, отрезанные пробивают проход: осада бьёт мешающее здание, остальные
+ * подходят к нему и атакуют встреченное.
+ */
+function orderWaveTo(
+  world: World,
+  ai: AiState,
+  units: readonly Unit[],
+  point: TilePoint,
+  commands: Command[],
+): void {
+  const free: number[] = [];
+  let cut: Unit[] = [];
+  for (const unit of units) {
+    if (!world.fieldCache.connected(tileOfUnit(unit), point, world.blockedTiles)) cut.push(unit);
+    else if (!isHeadingTo(unit, point)) free.push(unit.id);
+  }
+  if (free.length > 0) {
+    commands.push({
+      type: 'attackMove',
+      player: ai.owner,
+      unitIds: free,
+      col: point.col,
+      row: point.row,
+    });
+  }
+
+  while (cut.length > 0) {
+    // Отрезанные друг от друга группы пробиваются каждая со своей стороны.
+    const from = tileOfUnit(cut[0]);
+    const group = cut.filter(
+      (unit) =>
+        unit === cut[0] || world.fieldCache.connected(from, tileOfUnit(unit), world.blockedTiles),
+    );
+    cut = cut.filter((unit) => !group.includes(unit));
+    const breach = findBreach(world, ai, from, point);
+    if (!breach) continue;
+    const siegeIds: number[] = [];
+    const coverIds: number[] = [];
+    for (const unit of group) {
+      if (unit.type === 'siege') {
+        if (unit.attackTargetId !== breach.building.id) siegeIds.push(unit.id);
+        continue;
+      }
+      const reach = UNITS[unit.type].attackRangeTiles + COMBAT.aggressionExtraTiles;
+      if (distanceToBuildingPx(breach.building, unit.x, unit.y) / TILE <= reach + EPS) continue;
+      if (!isHeadingTo(unit, breach.approach)) coverIds.push(unit.id);
+    }
+    if (siegeIds.length > 0) {
+      commands.push({
+        type: 'attackTarget',
+        player: ai.owner,
+        unitIds: siegeIds,
+        targetId: breach.building.id,
+      });
+    }
+    if (coverIds.length > 0) {
+      commands.push({
+        type: 'attackMove',
+        player: ai.owner,
+        unitIds: coverIds,
+        col: breach.approach.col,
+        row: breach.approach.row,
+      });
+    }
+  }
+}
+
 function updateWave(world: World, ai: AiState, commands: Command[]): void {
   const aliveWave = pruneWave(world, ai);
   if (!ai.waveActive || aliveWave.length === 0) return;
+
+  // На точке волны могли построить здание — без переноса бойцы стояли бы без цели.
+  ai.waveBridgePoint = walkableWavePoint(world, ai.waveBridgePoint);
+  ai.waveBasePoint = walkableWavePoint(world, ai.waveBasePoint);
 
   if (ai.waveStage === 'bridge') {
     const bridgePoint = ai.waveBridgePoint;
@@ -679,23 +1317,8 @@ function updateWave(world: World, ai: AiState, commands: Command[]): void {
         ai.waveStage = 'march';
       } else {
         // Перевыдаём приказ бойцам, потерявшим его (например, после защиты базы).
-        const pending = aliveWave.filter(
-          (unit) =>
-            !isOpponentSideOfRiver(unit, ai.owner) &&
-            (!unit.attackMove ||
-              !unit.attackMoveDestination ||
-              unit.attackMoveDestination.col !== bridgePoint.col ||
-              unit.attackMoveDestination.row !== bridgePoint.row),
-        );
-        if (pending.length > 0) {
-          commands.push({
-            type: 'attackMove',
-            player: ai.owner,
-            unitIds: pending.map((unit) => unit.id),
-            col: bridgePoint.col,
-            row: bridgePoint.row,
-          });
-        }
+        const pending = aliveWave.filter((unit) => !isOpponentSideOfRiver(unit, ai.owner));
+        orderWaveTo(world, ai, pending, bridgePoint, commands);
       }
     }
   }
@@ -719,26 +1342,19 @@ function updateWave(world: World, ai: AiState, commands: Command[]): void {
       ai.waveStage = 'assault';
     } else {
       // Повторно выдаём приказ идущим бойцам, если он был сброшен.
-      const pending = aliveWave.filter(
-        (unit) =>
-          !unit.attackMove ||
-          !unit.attackMoveDestination ||
-          unit.attackMoveDestination.col !== basePoint.col ||
-          unit.attackMoveDestination.row !== basePoint.row,
-      );
-      if (pending.length > 0) {
-        commands.push({
-          type: 'attackMove',
-          player: ai.owner,
-          unitIds: pending.map((unit) => unit.id),
-          col: basePoint.col,
-          row: basePoint.row,
-        });
-      }
+      orderWaveTo(world, ai, aliveWave, basePoint, commands);
     }
   }
 
-  if (ai.waveStage === 'assault') runAssault(world, ai, commands, aliveWave);
+  if (ai.waveStage === 'assault') {
+    // Отрезанные от базы игрока сначала пробивают проход, остальные штурмуют.
+    const basePoint = ai.waveBasePoint ?? outsideGateCell(world, ai.opponent);
+    const joined = aliveWave.filter((unit) =>
+      world.fieldCache.connected(tileOfUnit(unit), basePoint, world.blockedTiles),
+    );
+    orderWaveTo(world, ai, aliveWave.filter((unit) => !joined.includes(unit)), basePoint, commands);
+    if (joined.length > 0) runAssault(world, ai, commands, joined);
+  }
 }
 
 /**
@@ -789,11 +1405,32 @@ export function updateAi(world: World, ai: AiState, dt: number): Command[] {
     generateVeinCommands(world, ai, commands);
   }
 
-  generateRecruitCommand(world, ai, commands);
+  const builderEligible = builderHireEligible(world, ai);
+  const budget: Budget = { gold: world.gold[ai.owner] };
+  const effectiveArmyBase =
+    aliveUnits(world, ai.owner).length + queuedCombatOrderCount(world, ai.owner);
+  const pendingCastleOrders = generateRecruitCommands(
+    world,
+    ai,
+    commands,
+    budget,
+    effectiveArmyBase,
+    builderEligible ? 1 : 0,
+  );
+  if (
+    builderEligible &&
+    budget.gold >= UNITS.builder.cost &&
+    world.queues[ai.owner].orders.length + pendingCastleOrders < PRODUCTION.queueSize
+  ) {
+    budget.gold -= UNITS.builder.cost;
+    generateBuilderHireCommand(ai, commands);
+  }
+  generateBuilderTaskCommands(world, ai, commands, budget);
 
   if (!ai.defenseActive) {
     if (ai.waveActive) updateWave(world, ai, commands);
     else maybeLaunchWave(world, ai, commands);
+    if (!ai.defenseActive) generateAuxDefenseCommands(world, ai, commands);
   }
 
   return commands;

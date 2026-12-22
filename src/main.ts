@@ -4,17 +4,19 @@ import { Camera } from './camera/camera';
 import { createAiState, updateAi } from './game/ai';
 import { CAMERA, MAP_LAYOUT, SIMULATION, WORLD } from './game/constants';
 import { createFogGrid, recomputeFog, updateFog } from './game/fog';
-import { computeHudLayout, selectionPanelHeight } from './game/hud';
+import { computeHudLayout, resolveHudPanel, selectionPanelHeight, type HudLayout } from './game/hud';
 import { createMap } from './game/map';
 import type { Command, SimEvent } from './game/types';
 import { applyCommand, createWorld, updateWorld } from './game/world';
+import { CameraPanInput } from './input/cameraPan';
 import { HudInput } from './input/hud';
 import { isPointInHud } from './input/hudHit';
 import { Keyboard } from './input/keyboard';
 import { MinimapInput } from './input/minimap';
 import { Mouse } from './input/mouse';
 import { Selection } from './input/selection';
-import { Renderer } from './render/renderer';
+import { Renderer, type PlacementPreview } from './render/renderer';
+import { HelpDialog } from './ui/help';
 
 function getCanvasAndContext(): {
   canvas: HTMLCanvasElement;
@@ -51,9 +53,16 @@ const renderer = new Renderer(map);
 const pendingCommands: Command[] = [];
 const frameEvents: SimEvent[] = [];
 const sfx = new Sfx();
+const help = new HelpDialog(document.body);
 let paused = false;
 let accumulator = 0;
+/** Вышла новая версия: страница перезагрузится, когда это не оборвёт партию. */
+let reloadPending = false;
+let playerActed = false;
 const emit = (command: Command): void => {
+  playerActed = true;
+  // Сдача на паузе снимает паузу: иначе приказ ждал бы, пока её снимут вручную.
+  if (command.type === 'surrender') paused = false;
   pendingCommands.push(command);
 };
 const togglePause = (): void => {
@@ -70,10 +79,15 @@ window.addEventListener('keydown', () => sfx.unlock(), { capture: true, once: tr
 let dpr = 1;
 let viewportWidth = 1;
 let viewportHeight = 1;
-let hudLayout = computeHudLayout(viewportWidth, viewportHeight);
+let hudLayout: HudLayout = computeHudLayout(viewportWidth, viewportHeight);
 
 let swallowCanvasClick = false;
 const restartMatch = (): void => {
+  if (reloadPending) {
+    window.location.reload();
+    return;
+  }
+  playerActed = false;
   world = createWorld(map);
   ai = createAiState(world);
   fog = createFogGrid(map, 'player');
@@ -90,38 +104,61 @@ const restartMatch = (): void => {
   }, 0);
 };
 
+let selection: Selection;
+const refreshLayout = (): HudLayout => {
+  hudLayout = computeHudLayout(
+    viewportWidth,
+    viewportHeight,
+    resolveHudPanel(world, selection.selectedIds, selection.selectedBuildingId),
+  );
+  return hudLayout;
+};
+const selectionHeight = (): number =>
+  selectionPanelHeight(world, selection.selectedIds, selection.selectedBuildingId);
 const hudInput = new HudInput(
   canvas,
-  () => hudLayout,
+  () => refreshLayout(),
   () => world,
   emit,
   restartMatch,
   toggleSound,
   togglePause,
   () => sfx.play('tick'),
+  {
+    getSelectedBuildingId: () => selection.selectedBuildingId,
+    getSelectionHeight: selectionHeight,
+    onBeginPlacement: (kind) => selection.beginPlacement(kind),
+    onOpenHelp: () => help.open(),
+  },
 );
-const selection = new Selection(
+selection = new Selection(
   canvas,
   keyboard,
   camera,
   () => world,
+  () => fog,
   emit,
   (x, y) =>
     swallowCanvasClick ||
     world.outcome !== 'playing' ||
-    isPointInHud(hudLayout, x, y, selectionPanelHeight(world, selection.selectedIds)),
+    isPointInHud(refreshLayout(), x, y, selectionHeight()),
   () => sfx.play('tick'),
 );
+const cameraPan = new CameraPanInput(canvas, camera, () => selection.cancelOrDeselect());
 const minimapInput = new MinimapInput(canvas, () => hudLayout, camera, () => world);
-const unsubscribePauseKey = keyboard.onKeyDown((e) => {
-  if (e.repeat || e.code !== 'KeyP') return;
-  togglePause();
+const unsubscribeGameKeys = keyboard.onKeyDown((e) => {
+  if (e.repeat) return;
+  if (e.code === 'KeyP') togglePause();
+  else if (e.code === 'KeyH' && !keyboard.modifierHeld) help.open();
 });
-window.addEventListener('pagehide', () => {
+window.addEventListener('pagehide', (e) => {
+  // Страница ушла в bfcache и может вернуться кнопкой «Назад» — ввод должен остаться живым.
+  if (e.persisted) return;
   hudInput.destroy();
   selection.destroy();
+  cameraPan.destroy();
   minimapInput.destroy();
-  unsubscribePauseKey();
+  unsubscribeGameKeys();
 });
 
 function resize(): void {
@@ -131,7 +168,7 @@ function resize(): void {
   canvas.width = Math.round(viewportWidth * dpr);
   canvas.height = Math.round(viewportHeight * dpr);
   camera.setViewport(viewportWidth, viewportHeight);
-  hudLayout = computeHudLayout(viewportWidth, viewportHeight);
+  refreshLayout();
 }
 resize();
 window.addEventListener('resize', resize);
@@ -150,10 +187,13 @@ function updateCamera(dt: number): void {
   let dx = 0;
   let dy = 0;
   const pan = CAMERA.panSpeedPxPerSec * dt;
-  if (keyboard.isDown('ArrowLeft')) dx -= pan;
-  if (keyboard.isDown('ArrowRight')) dx += pan;
-  if (keyboard.isDown('ArrowUp')) dy -= pan;
-  if (keyboard.isDown('ArrowDown')) dy += pan;
+  // Ctrl/Alt/Meta зажаты — не двигаем камеру, чтобы не мешать Ctrl+A и отрядам.
+  if (!keyboard.modifierHeld) {
+    if (keyboard.isDown('ArrowLeft') || keyboard.isDown('KeyA')) dx -= pan;
+    if (keyboard.isDown('ArrowRight') || keyboard.isDown('KeyD')) dx += pan;
+    if (keyboard.isDown('ArrowUp') || keyboard.isDown('KeyW')) dy -= pan;
+    if (keyboard.isDown('ArrowDown') || keyboard.isDown('KeyS')) dy += pan;
+  }
 
   if (mouse.pointerInside) {
     const edge = CAMERA.edgePanSpeedPxPerSec * dt;
@@ -195,7 +235,19 @@ function stepSimulation(accumulator: number): number {
   return accumulator;
 }
 
+function placementPreview(): PlacementPreview | null {
+  const kind = selection.placementKind;
+  if (!kind || !mouse.pointerInside) return null;
+  if (isPointInHud(refreshLayout(), mouse.x, mouse.y, selectionHeight())) return null;
+  const point = camera.screenToWorld(mouse.x, mouse.y);
+  const col = Math.floor(point.x / WORLD.tileSize);
+  const row = Math.floor(point.y / WORLD.tileSize);
+  if (col < 0 || row < 0 || col >= WORLD.cols || row >= WORLD.rows) return null;
+  return { kind, col, row };
+}
+
 function render(): void {
+  const layout = refreshLayout();
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   renderer.draw(
     ctx,
@@ -206,20 +258,27 @@ function render(): void {
     fog,
     selection.selectedIds,
     selection.dragRect,
-    hudLayout,
+    layout,
     selection.isAttackMoveArmed,
     paused,
     sfx.muted,
+    selection.selectedBuildingId,
+    placementPreview(),
   );
-  canvas.style.cursor = selection.isAttackMoveArmed ? 'crosshair' : 'default';
+  canvas.style.cursor = cameraPan.isDragging
+    ? 'grabbing'
+    : selection.isPlacementMode || selection.isAttackMoveArmed
+      ? 'crosshair'
+      : 'default';
 }
 
 let lastTime = performance.now();
 function frame(now: number): void {
   const dt = Math.min(0.1, Math.max(0, (now - lastTime) / 1000));
   lastTime = now;
-  updateCamera(dt);
-  if (paused) {
+  // Пока открыта инструкция, партия и камера стоят; пауза игрока при этом не меняется.
+  if (!help.isOpen) updateCamera(dt);
+  if (paused || help.isOpen) {
     accumulator = 0;
   } else {
     accumulator = stepSimulation(accumulator + dt);
@@ -231,7 +290,12 @@ function frame(now: number): void {
 requestAnimationFrame(frame);
 
 // PWA: service worker обновляется автоматически, игра работает офлайн после первой загрузки.
+// Перезагрузка на новую версию — сразу, пока игрок не отдал ни одного приказа и не читает инструкцию, иначе по «Ещё раз».
 registerSW({
   immediate: true,
+  onNeedReload: () => {
+    if (playerActed || help.isOpen) reloadPending = true;
+    else window.location.reload();
+  },
   onRegisterError: (error) => console.error('Не удалось зарегистрировать service worker', error),
 });

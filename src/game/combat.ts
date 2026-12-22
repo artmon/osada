@@ -1,8 +1,9 @@
-import { BUILDINGS, COMBAT, DAMAGE_MULTIPLIERS, RENDER, UNITS, WORLD } from './constants';
-import { isWalkable, nearestWalkable, tileIndex } from './map';
+import { BUILDINGS, COMBAT, DAMAGE_MULTIPLIERS, UNITS, WORLD } from './constants';
+import { cleanupRemovedBuilding, clearEntityReferences, pushDeathFade } from './construction';
+import { nearestWalkable } from './map';
 import { handleBuildingDestroyed } from './simulation';
 import type { Building, BuildingKind, PlayerId, TilePoint, Unit, UnitType } from './types';
-import { clearUnitPath } from './units';
+import { clearUnitPath, stepIdleUnit } from './units';
 import type { World } from './world';
 
 export type Entity = { kind: 'unit'; unit: Unit } | { kind: 'building'; building: Building };
@@ -200,20 +201,27 @@ export function blockingBuilding(
  * владельца атакующих, а не от позиции конкретного юнита. Все юниты одной
  * команды, штурмующие одну постройку, идут к общей клетке — одно поле пути
  * на цель. Игрок подходит снизу-слева, AI — сверху-справа (базы зеркальны).
+ * Клетки, до которых от юнита нет пути, пропускаются.
  */
-function chaseCellForBuilding(world: World, building: Building, owner: PlayerId): TilePoint | null {
+function chaseCellForBuilding(
+  world: World,
+  building: Building,
+  owner: PlayerId,
+  from: TilePoint,
+): TilePoint | null {
   const minCol = building.col - 1;
   const maxCol = building.col + building.cols;
   const minRow = building.row - 1;
   const maxRow = building.row + building.rows;
   const onRing = (col: number, row: number): boolean =>
     row === minRow || row === maxRow || col === minCol || col === maxCol;
+  const fits = (col: number, row: number): boolean =>
+    onRing(col, row) && world.fieldCache.connected(from, { col, row }, world.blockedTiles);
 
   if (owner === 'player') {
     for (let row = maxRow; row >= minRow; row--) {
       for (let col = minCol; col <= maxCol; col++) {
-        if (!onRing(col, row)) continue;
-        if (isWalkable(world.map, col, row, world.blockedTiles)) return { col, row };
+        if (fits(col, row)) return { col, row };
       }
     }
     return null;
@@ -221,18 +229,24 @@ function chaseCellForBuilding(world: World, building: Building, owner: PlayerId)
 
   for (let row = minRow; row <= maxRow; row++) {
     for (let col = maxCol; col >= minCol; col--) {
-      if (!onRing(col, row)) continue;
-      if (isWalkable(world.map, col, row, world.blockedTiles)) return { col, row };
+      if (fits(col, row)) return { col, row };
     }
   }
   return null;
 }
 
 function chaseCellForEntity(world: World, entity: Entity, unit: Unit): TilePoint | null {
-  if (entity.kind === 'building') return chaseCellForBuilding(world, entity.building, unit.owner);
+  const from = {
+    col: Math.floor(unit.x / WORLD.tileSize),
+    row: Math.floor(unit.y / WORLD.tileSize),
+  };
+  if (entity.kind === 'building') {
+    return chaseCellForBuilding(world, entity.building, unit.owner, from);
+  }
   const col = Math.floor(entity.unit.x / WORLD.tileSize);
   const row = Math.floor(entity.unit.y / WORLD.tileSize);
-  return nearestWalkable(world.map, col, row, world.blockedTiles);
+  const cell = nearestWalkable(world.map, col, row, world.blockedTiles);
+  return cell && world.fieldCache.connected(from, cell, world.blockedTiles) ? cell : null;
 }
 
 /**
@@ -256,6 +270,7 @@ function engage(world: World, unit: Unit, target: Entity, dt: number): void {
 export function resetCombatOrders(unit: Unit): void {
   unit.attackTargetId = null;
   unit.autoTargetId = null;
+  unit.idleAnchor = null;
   unit.attackMove = false;
   unit.attackMoveDestination = null;
   clearUnitPath(unit);
@@ -300,14 +315,19 @@ function updateAttackMove(world: World, unit: Unit, dt: number): void {
   }
   if (!target) {
     target = nearestEnemy(world, unit, aggressionRangeTiles(unit));
-    unit.autoTargetId = target ? entityId(target) : null;
   }
+  // Врага, до которого не достать и не дойти (за рекой, за зданиями), атака-движение минует.
+  if (target && !inAttackRange(unit, target) && !chaseCellForEntity(world, target, unit)) {
+    target = null;
+  }
+  unit.autoTargetId = target ? entityId(target) : null;
   if (target) {
     engage(world, unit, target, dt);
     return;
   }
   const destination = unit.attackMoveDestination;
-  clearUnitPath(unit);
+  // Сбрасывается только маршрут погони: маршрут к точке приказа ещё нужен.
+  if (unit.usePath) clearUnitPath(unit);
   if (!destination) {
     unit.attackMove = false;
     return;
@@ -322,12 +342,37 @@ function updateAttackMove(world: World, unit: Unit, dt: number): void {
   unit.destination = destination;
 }
 
-/** Бездействующий юнит сам атакует ближайшего врага в радиусе дальности + 1. */
+/** Ближайшая к (x, y) точка цели: центр юнита или край постройки. */
+function closestPoint(entity: Entity, x: number, y: number): { x: number; y: number } {
+  if (entity.kind === 'unit') return { x: entity.unit.x, y: entity.unit.y };
+  const { col, row, cols, rows } = entity.building;
+  return {
+    x: Math.max(col * WORLD.tileSize, Math.min(x, (col + cols) * WORLD.tileSize)),
+    y: Math.max(row * WORLD.tileSize, Math.min(y, (row + rows) * WORLD.tileSize)),
+  };
+}
+
+/**
+ * Бездействующий юнит сам атакует ближайшего врага в радиусе дальности + 1 (спека §8):
+ * бьёт только со своей дальности, а до врага в лишней клетке сначала дотягивается шагом.
+ */
 function updateIdleAutoAttack(world: World, unit: Unit, dt: number): void {
-  if (unit.destination !== null || unit.attackTargetId !== null || unit.attackMove) return;
+  if (unit.destination !== null || unit.attackTargetId !== null || unit.attackMove) {
+    unit.idleAnchor = null;
+    return;
+  }
   const target = nearestEnemy(world, unit, aggressionRangeTiles(unit));
   unit.autoTargetId = target ? entityId(target) : null;
-  if (target) applyDamage(world, unit, target, dt);
+  if (!target) {
+    unit.idleAnchor = null;
+    return;
+  }
+  if (inAttackRange(unit, target)) {
+    applyDamage(world, unit, target, dt);
+    return;
+  }
+  const point = closestPoint(target, unit.x, unit.y);
+  stepIdleUnit(world, unit, point.x, point.y, dt);
 }
 
 /** Автоатака башен: ближайший вражеский юнит в радиусе 6 клеток. */
@@ -365,6 +410,8 @@ export function updateCombat(world: World, dt: number): void {
 
   for (const unit of world.units) {
     if (unit.hp <= 0) continue;
+    // Строитель не участвует в бою: ни явных атак, ни атаки-движения, ни автоатаки.
+    if (unit.type === 'builder') continue;
     if (unit.attackTargetId !== null) {
       updateAttackTarget(world, unit, dt);
     } else if (unit.attackMove) {
@@ -378,47 +425,12 @@ export function updateCombat(world: World, dt: number): void {
   removeDead(world);
 }
 
-function rebuildBlockedTiles(world: World): void {
-  world.blockedTiles.clear();
-  for (const building of world.buildings) {
-    if (building.hp <= 0) continue;
-    for (let row = building.row; row < building.row + building.rows; row++) {
-      for (let col = building.col; col < building.col + building.cols; col++) {
-        world.blockedTiles.add(tileIndex(world.map, col, row));
-      }
-    }
-  }
-  world.fieldCache.clear();
-}
-
-function addDeathFade(world: World, x: number, y: number, radius: number, owner: PlayerId): void {
-  world.fades.push({ x, y, radius, owner, ttl: RENDER.deathFadeSec });
-}
-
-/** Снять ссылки на погибшую цель у всех юнитов. */
-function clearTargetReferences(world: World, deadId: number): void {
-  for (const unit of world.units) {
-    if (unit.attackTargetId === deadId) {
-      unit.attackTargetId = null;
-      unit.destination = null;
-      clearUnitPath(unit);
-    }
-    if (unit.autoTargetId === deadId) {
-      unit.autoTargetId = null;
-      if (unit.attackMove) {
-        clearUnitPath(unit);
-        unit.destination = unit.attackMoveDestination;
-      }
-    }
-  }
-}
-
 function removeDead(world: World): void {
   for (let i = world.units.length - 1; i >= 0; i--) {
     const unit = world.units[i];
     if (unit.hp > 0) continue;
-    clearTargetReferences(world, unit.id);
-    addDeathFade(
+    clearEntityReferences(world, unit.id);
+    pushDeathFade(
       world,
       unit.x,
       unit.y,
@@ -429,12 +441,10 @@ function removeDead(world: World): void {
     if (unit.owner === 'player') world.stats.lost++;
   }
 
-  let buildingsChanged = false;
   for (let i = world.buildings.length - 1; i >= 0; i--) {
     const building = world.buildings[i];
     if (building.hp > 0) continue;
-    clearTargetReferences(world, building.id);
-    addDeathFade(
+    pushDeathFade(
       world,
       (building.col + building.cols / 2) * WORLD.tileSize,
       (building.row + building.rows / 2) * WORLD.tileSize,
@@ -442,7 +452,7 @@ function removeDead(world: World): void {
       building.owner,
     );
     world.buildings.splice(i, 1);
-    buildingsChanged = true;
+    cleanupRemovedBuilding(world, building);
     world.events.push({
       type: 'buildingDestroyed',
       owner: building.owner,
@@ -450,5 +460,4 @@ function removeDead(world: World): void {
     });
     handleBuildingDestroyed(world, building);
   }
-  if (buildingsChanged) rebuildBlockedTiles(world);
 }

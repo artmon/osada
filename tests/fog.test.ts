@@ -12,6 +12,7 @@ import {
   recomputeFog,
   updateFog,
 } from '../src/game/fog';
+import { createBuildingSite } from '../src/game/construction';
 import { createMap, tileIndex } from '../src/game/map';
 import type { Building, BuildingKind, PlayerId } from '../src/game/types';
 import { applyCommand, createWorld, spawnUnit, updateWorld, type World } from '../src/game/world';
@@ -133,6 +134,21 @@ describe('Туман войны: состояния и обзор', () => {
     for (const vein of world.veins) {
       expect(fogStateAt(veinFog, vein.col, vein.row)).toBe(FOG_STATE.Unknown);
     }
+  });
+
+  it('достроенное здание открывает обзор, недостроенное — нет', () => {
+    const world = openWorld();
+    const grid = createFogGrid(world.map);
+    const site = createBuildingSite(world, 'player', 'barracks', 40, 45);
+    recomputeFog(world, grid);
+    expect(isCellVisible(grid, 39, 45)).toBe(false);
+    site.complete = true;
+    recomputeFog(world, grid);
+    expect(isCellVisible(grid, 39, 45)).toBe(true);
+    const center = 41;
+    const vision = BUILDINGS.barracks.visionTiles ?? 0;
+    expect(isCellVisible(grid, center + vision, 46)).toBe(true);
+    expect(isCellVisible(grid, center + vision + 1, 46)).toBe(false);
   });
 
   it('лес блокирует обзор за собой, но сама клетка леса видна', () => {

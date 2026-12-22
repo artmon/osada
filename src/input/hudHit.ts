@@ -1,5 +1,5 @@
-import type { HudButton, HudLayout } from '../game/hud';
-import type { ScreenRect } from '../game/types';
+import { buildingSelectionPanelMetrics, type HudButton, type HudLayout } from '../game/hud';
+import type { Building, ScreenRect } from '../game/types';
 
 function pointInRect(x: number, y: number, r: ScreenRect): boolean {
   return x >= r.x && y >= r.y && x < r.x + r.width && y < r.y + r.height;
@@ -14,6 +14,10 @@ export function hitHudButton(layout: HudLayout, x: number, y: number): HudButton
 
 export function hitSurrenderButton(layout: HudLayout, x: number, y: number): boolean {
   return pointInRect(x, y, layout.surrenderButton);
+}
+
+export function hitHelpButton(layout: HudLayout, x: number, y: number): boolean {
+  return pointInRect(x, y, layout.helpButton);
 }
 
 export function hitSoundButton(layout: HudLayout, x: number, y: number): boolean {
@@ -47,6 +51,7 @@ export function isPointInHud(layout: HudLayout, x: number, y: number, selectionH
   if (pointInRect(x, y, layout.goldPanel)) return true;
   if (pointInRect(x, y, layout.timerPanel)) return true;
   if (pointInRect(x, y, layout.surrenderButton)) return true;
+  if (pointInRect(x, y, layout.helpButton)) return true;
   if (pointInRect(x, y, layout.soundButton)) return true;
   if (pointInRect(x, y, layout.pauseButton)) return true;
   if (pointInRect(x, y, layout.minimap)) return true;
@@ -56,4 +61,18 @@ export function isPointInHud(layout: HudLayout, x: number, y: number, selectionH
     if (pointInRect(x, y, rect)) return true;
   }
   return false;
+}
+
+/** Попадание в кнопку «Снести» панели выбранной постройки. */
+export function hitDemolishButton(
+  layout: HudLayout,
+  building: Building,
+  selectionHeight: number,
+  x: number,
+  y: number,
+): boolean {
+  if (selectionHeight <= 0) return false;
+  const rect: ScreenRect = { ...layout.selectionPanel, height: selectionHeight };
+  const metrics = buildingSelectionPanelMetrics(rect, building);
+  return metrics.demolishButton !== null && pointInRect(x, y, metrics.demolishButton);
 }

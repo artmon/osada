@@ -95,13 +95,13 @@ function runMatch(options: { scriptedPlayer: boolean; limitSec: number }) {
 }
 
 describe('Полная партия с ИИ', () => {
-  it('ИИ против бездействующего игрока завершает партию за 8–15 минут', () => {
-    const { world, maxTicks } = runMatch({ scriptedPlayer: false, limitSec: 15 * 60 });
+  it('ИИ против бездействующего игрока завершает партию за 3–8 минут', () => {
+    const { world, maxTicks } = runMatch({ scriptedPlayer: false, limitSec: 8 * 60 });
 
     expect(world.outcome).toBe('defeat');
     expect(world.outcomeAtSec).not.toBeNull();
-    expect(world.timeSec).toBeGreaterThanOrEqual(8 * 60);
-    expect(world.timeSec).toBeLessThanOrEqual(15 * 60);
+    expect(world.timeSec).toBeGreaterThanOrEqual(3 * 60);
+    expect(world.timeSec).toBeLessThanOrEqual(8 * 60);
     expect(maxTicks).toBeGreaterThan(0);
     const playerCastleAlive = world.buildings.some(
       (building) => building.owner === 'player' && building.kind === 'castle' && building.hp > 0,

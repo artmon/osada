@@ -42,6 +42,16 @@ describe('Звук: шлюз троттлинга', () => {
     expect(gate.allow('towerShot', 1.2)).toBe(true);
   });
 
+  it('аккорд победы/поражения звучит и в самом шумном тике', () => {
+    const gate = new SoundGate();
+    for (const id of ['meleeHit', 'archerShot', 'towerShot', 'collapse'] as const) {
+      expect(gate.allow(id, 1)).toBe(true);
+    }
+    expect(gate.allow('alert', 1)).toBe(false);
+    expect(gate.allow('victory', 1)).toBe(true);
+    expect(gate.allow('defeat', 1)).toBe(true);
+  });
+
   it('reset сбрасывает историю', () => {
     const gate = new SoundGate();
     expect(gate.allow('alert', 1)).toBe(true);

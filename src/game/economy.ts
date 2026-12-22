@@ -14,6 +14,18 @@ export function hasCastle(world: World, owner: PlayerId): boolean {
  * жила нейтральна (спека §6).
  */
 function computeVeinController(world: World, veinCol: number, veinRow: number): PlayerId | null {
+  // Достроенная шахта на клетке жилы принудительно удерживает контроль за своим владельцем.
+  for (const building of world.buildings) {
+    if (
+      building.kind === 'mine' &&
+      building.hp > 0 &&
+      building.complete !== false &&
+      building.col === veinCol &&
+      building.row === veinRow
+    ) {
+      return building.owner;
+    }
+  }
   const cx = (veinCol + 0.5) * WORLD.tileSize;
   const cy = (veinRow + 0.5) * WORLD.tileSize;
   const radiusSq = (ECONOMY.veinControlRadiusTiles * WORLD.tileSize) ** 2;

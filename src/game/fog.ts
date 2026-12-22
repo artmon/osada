@@ -1,4 +1,4 @@
-import { FOG, TERRAIN, UNITS, WORLD } from './constants';
+import { BUILDINGS, FOG, TERRAIN, UNITS, WORLD } from './constants';
 import { inBounds, terrainAt, tileIndex, type GameMap } from './map';
 import type { Building, PlayerId, Unit } from './types';
 import type { World } from './world';
@@ -179,9 +179,11 @@ export function recomputeFog(world: World, grid: FogGrid): void {
 
   for (const building of world.buildings) {
     if (building.owner !== grid.owner || building.hp <= 0) continue;
+    if (building.complete === false) continue;
     let radius = 0;
     if (building.kind === 'castle') radius = FOG.castleVisionTiles;
     else if (building.kind === 'tower') radius = FOG.towerVisionTiles;
+    else radius = BUILDINGS[building.kind].visionTiles ?? 0;
     if (radius <= 0) continue;
     const centerCol = building.col + Math.floor(building.cols / 2);
     const centerRow = building.row + Math.floor(building.rows / 2);

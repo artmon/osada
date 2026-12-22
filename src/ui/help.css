@@ -1,0 +1,109 @@
+.help {
+  box-sizing: border-box;
+  width: min(860px, calc(100vw - 24px));
+  height: min(680px, calc(100vh - 24px));
+  max-width: none;
+  max-height: none;
+  padding: 0;
+  overflow: hidden;
+  color: #f5f0e1;
+  color-scheme: dark;
+  background: #1a1610;
+  border: 1px solid #6b5b45;
+  border-radius: 8px;
+  font-size: 15px;
+  line-height: 1.5;
+}
+.help[open] {
+  display: flex;
+  flex-direction: column;
+}
+.help::backdrop {
+  background: rgba(10, 8, 6, 0.68);
+}
+.help__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 14px 10px 20px;
+}
+.help__title {
+  margin: 0;
+  font-size: 22px;
+}
+.help button {
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  background: #2c251b;
+  border: 1px solid #6b5b45;
+  border-radius: 6px;
+}
+.help button:hover {
+  background: #3a3022;
+}
+.help button:focus-visible {
+  outline: 2px solid #eab308;
+  outline-offset: -2px;
+}
+.help__body:focus-visible {
+  outline: 1px solid rgba(245, 240, 225, 0.35);
+  outline-offset: -3px;
+}
+.help__close {
+  padding: 5px 14px;
+}
+.help__tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 0 20px 14px;
+  border-bottom: 1px solid rgba(245, 240, 225, 0.18);
+}
+.help__tab {
+  padding: 5px 12px;
+}
+.help .help__tab[aria-selected='true'] {
+  background: #3a3022;
+  border-color: #eab308;
+}
+.help__body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 4px 20px 20px;
+}
+.help__body h3 {
+  margin: 18px 0 6px;
+  font-size: 17px;
+}
+.help__body p,
+.help__body ul,
+.help__body ol {
+  max-width: 70ch;
+  margin: 6px 0;
+}
+.help__body ul,
+.help__body ol {
+  padding-left: 22px;
+}
+.help__body li {
+  margin: 4px 0;
+}
+.help__body table {
+  width: 100%;
+  margin: 6px 0 10px;
+  border-collapse: collapse;
+}
+.help__body th,
+.help__body td {
+  padding: 6px 12px 6px 0;
+  text-align: left;
+  vertical-align: top;
+  border-bottom: 1px solid rgba(245, 240, 225, 0.12);
+}
+.help__body th {
+  color: rgba(245, 240, 225, 0.7);
+  font-weight: 500;
+  white-space: nowrap;
+}

@@ -1,8 +1,14 @@
 export type PlayerId = 'player' | 'ai';
 
-export type UnitType = 'infantry' | 'archer' | 'cavalry' | 'siege';
+export type UnitType = 'infantry' | 'archer' | 'cavalry' | 'siege' | 'builder';
 
-export type BuildingKind = 'castle' | 'tower' | 'wall';
+/** Боевые типы (без строителя) — для долей заказов ИИ и матрицы урона. */
+export type CombatUnitType = Exclude<UnitType, 'builder'>;
+
+export type BuildingKind = 'castle' | 'tower' | 'wall' | 'barracks' | 'stable' | 'workshop' | 'mine';
+
+/** Постройки, которые игрок/ИИ может возводить строителями. */
+export type BuildableBuildingKind = 'barracks' | 'stable' | 'workshop' | 'mine';
 
 export interface TilePoint {
   col: number;
@@ -28,12 +34,14 @@ export interface Unit {
   attackMoveDestination: TilePoint | null;
   /** Текущая цель автоатаки/атака-движения (не преследуется за пределами радиуса). */
   autoTargetId: number | null;
+  /** Где юнит стоял, когда шагнул к врагу без приказа; дальше idleLeashTiles от неё не отходит. */
+  idleAnchor: { x: number; y: number } | null;
   /** Остаток вспышки атаки для отрисовки, сек. */
   attackFlashTtl: number;
   /** Координаты цели последней атаки (снимок для линии выстрела в рендере). */
   attackFlashX: number;
   attackFlashY: number;
-  /** Движение по индивидуальному A*-маршруту (преследование цели) вместо flow field. */
+  /** Преследование цели: только индивидуальный A*-маршрут, без flow field. */
   usePath: boolean;
   /** Маршрут A* от клетки старта до цели включительно; null — не построен. */
   path: TilePoint[] | null;
@@ -41,6 +49,12 @@ export interface Unit {
   pathIndex: number;
   /** Клетка, для которой построен path (при смене цели пересчитывается). */
   pathGoal: TilePoint | null;
+  /** Назначенная стройка (id здания), null — строитель не занят стройкой. */
+  buildTargetId: number | null;
+  /** Наименьший достигнутый остаток пути до цели приказа, клетки (Infinity — ещё не рядом). */
+  settleBestTiles: number;
+  /** Сколько секунд юнит рядом с целью не приближается к ней. */
+  settleTimerSec: number;
 }
 
 export interface Building {
@@ -53,6 +67,12 @@ export interface Building {
   rows: number;
   hp: number;
   maxHp: number;
+  /** false — идёт стройка; отсутствует/true — здание готово. */
+  complete?: boolean;
+  /** Накопленный прогресс стройки, сек. */
+  progressSec?: number;
+  /** Очередь найма новых производственных зданий (у замка — world.queues). */
+  queue?: ProductionQueue;
 }
 
 export interface Vein {
@@ -101,12 +121,37 @@ export interface RecruitCommand {
   type: 'recruit';
   player: PlayerId;
   unitType: UnitType;
+  /** Очередь конкретного производственного здания; без поля — очередь замка. */
+  buildingId?: number;
 }
 
 export interface CancelRecruitCommand {
   type: 'cancelRecruit';
   player: PlayerId;
   slotIndex: number;
+  buildingId?: number;
+}
+
+export interface BuildCommand {
+  type: 'build';
+  player: PlayerId;
+  builderIds: number[];
+  buildingKind: BuildableBuildingKind;
+  col: number;
+  row: number;
+}
+
+export interface ResumeBuildCommand {
+  type: 'resumeBuild';
+  player: PlayerId;
+  builderIds: number[];
+  buildingId: number;
+}
+
+export interface DemolishCommand {
+  type: 'demolish';
+  player: PlayerId;
+  buildingId: number;
 }
 
 export interface ProductionQueue {
@@ -123,7 +168,10 @@ export type Command =
   | AttackMoveCommand
   | SurrenderCommand
   | RecruitCommand
-  | CancelRecruitCommand;
+  | CancelRecruitCommand
+  | BuildCommand
+  | ResumeBuildCommand
+  | DemolishCommand;
 
 export interface MatchStats {
   produced: number;

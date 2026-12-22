@@ -63,6 +63,9 @@ export class UnitsLayer {
           ctx.arc(sx, sy, radius * 0.8, 0, Math.PI * 2);
           ctx.rect(sx - radius * 0.15, sy - radius * 0.22, radius * 1.25, radius * 0.44);
           break;
+        case 'builder':
+          ctx.rect(sx - radius, sy - radius, radius * 2, radius * 2);
+          break;
       }
       const flashing = unit.attackFlashTtl > 0;
       ctx.fillStyle = color;
@@ -70,6 +73,19 @@ export class UnitsLayer {
       ctx.lineWidth = selected || flashing ? RENDER.unitOutlinePx : 1;
       ctx.strokeStyle = selected ? COLORS.selection : flashing ? COLORS.attackFlash : COLORS.unitOutline;
       ctx.stroke();
+
+      if (unit.type === 'builder') {
+        // «Молоток» строителя поверх корпуса.
+        ctx.beginPath();
+        ctx.moveTo(sx - radius * 0.7, sy + radius * 0.65);
+        ctx.lineTo(sx + radius * 0.7, sy - radius * 0.65);
+        ctx.lineWidth = Math.max(1, radius * 0.35);
+        ctx.strokeStyle = COLORS.unitOutline;
+        ctx.stroke();
+        ctx.lineWidth = Math.max(0.5, radius * 0.18);
+        ctx.strokeStyle = selected ? COLORS.selection : COLORS.vein;
+        ctx.stroke();
+      }
 
       if (selected || unit.hp < unit.maxHp) {
         const barWidth = RENDER.unitHpBarWidthPx;

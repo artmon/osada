@@ -24,14 +24,14 @@ describe('Экономика', () => {
     expect(world.veins.every((v) => v.controller === null)).toBe(true);
   });
 
-  it('замок приносит 5 золота/сек обоим игрокам', () => {
+  it('замок приносит золото по ставке ECONOMY.castleIncomePerSec обоим игрокам', () => {
     const world = emptyWorld();
     run(world, 2);
     expect(world.gold.player).toBeCloseTo(ECONOMY.startingGold + ECONOMY.castleIncomePerSec * 2, 5);
     expect(world.gold.ai).toBeCloseTo(ECONOMY.startingGold + ECONOMY.castleIncomePerSec * 2, 5);
   });
 
-  it('свой юнит в радиусе 2 клеток захватывает жилу и даёт +10/сек', () => {
+  it('свой юнит в радиусе 2 клеток захватывает жилу и даёт доход жилы', () => {
     const world = emptyWorld();
     spawnUnit(world, 'player', 'infantry', VEIN.col, VEIN.row + 2);
     run(world, ECONOMY.controlIntervalSec);

@@ -1,35 +1,147 @@
-import { HUD, PRODUCTION, UNIT_ORDER } from './constants';
-import type { ScreenRect, UnitType } from './types';
+import { BUILDINGS, BUILD_ORDER, HUD, PRODUCTION, UNIT_ORDER } from './constants';
+import { isProductionBuildingKind } from './construction';
+import type {
+  BuildableBuildingKind,
+  Building,
+  ScreenRect,
+  UnitType,
+} from './types';
 import type { World } from './world';
 
-export interface HudButton {
+export interface HudRecruitButton {
+  kind: 'recruit';
   unitType: UnitType;
   rect: ScreenRect;
 }
+
+export interface HudBuildButton {
+  kind: 'build';
+  buildingKind: BuildableBuildingKind;
+  rect: ScreenRect;
+}
+
+export type HudButton = HudRecruitButton | HudBuildButton;
+
+export type HudPanel =
+  | {
+      mode: 'recruit';
+      unitTypes: readonly UnitType[];
+      /** Очередь выбранного здания; null — очередь замка. */
+      buildingId: number | null;
+      building: Building | null;
+      showQueue: boolean;
+    }
+  | {
+      mode: 'build';
+      buildKinds: readonly BuildableBuildingKind[];
+      buildingId: null;
+      building: null;
+      showQueue: false;
+    };
 
 export interface HudLayout {
   goldPanel: ScreenRect;
   timerPanel: ScreenRect;
   surrenderButton: ScreenRect;
+  helpButton: ScreenRect;
   soundButton: ScreenRect;
   pauseButton: ScreenRect;
   minimap: ScreenRect;
   outcomePanel: ScreenRect;
   restartButton: ScreenRect;
   recruitPanel: ScreenRect;
+  /** Область строки очереди/подсказки под верхним краем нижней панели. */
+  queueArea: ScreenRect;
+  /** Очередь какого здания показывает панель: null — замка. */
+  buildingId: number | null;
   selectionPanel: ScreenRect;
   buttons: HudButton[];
   queueSlots: ScreenRect[];
 }
 
+/** Найти живую свою постройку по id (для панели выделения и сноса). */
+export function findOwnAliveBuilding(world: World, id: number | null): Building | null {
+  if (id === null) return null;
+  for (const building of world.buildings) {
+    if (building.id === id && building.owner === 'player' && building.hp > 0) return building;
+  }
+  return null;
+}
+
+function createDefaultPanel(): HudPanel {
+  return {
+    mode: 'recruit',
+    unitTypes: UNIT_ORDER,
+    buildingId: null,
+    building: null,
+    showQueue: true,
+  };
+}
+
+/**
+ * Контекст нижней панели (спека §5.1):
+ * 1) выбранное своё производственное здание — его кнопки и очередь;
+ * 2) иначе при живом выделенном строителе — кнопки построек;
+ * 3) иначе — панель замка.
+ */
+export function resolveHudPanel(
+  world: World,
+  selectedIds: ReadonlySet<number>,
+  selectedBuildingId: number | null,
+): HudPanel {
+  const building = findOwnAliveBuilding(world, selectedBuildingId);
+  if (building && isProductionBuildingKind(building.kind)) {
+    const unitTypes: readonly UnitType[] =
+      building.kind === 'castle'
+        ? UNIT_ORDER
+        : (BUILDINGS[building.kind].produces ?? []);
+    return {
+      mode: 'recruit',
+      unitTypes,
+      buildingId: building.kind === 'castle' ? null : building.id,
+      building,
+      showQueue: building.kind === 'castle' || building.complete !== false,
+    };
+  }
+  if (hasSelectedBuilder(world, selectedIds)) {
+    return {
+      mode: 'build',
+      buildKinds: BUILD_ORDER,
+      buildingId: null,
+      building: null,
+      showQueue: false,
+    };
+  }
+  return createDefaultPanel();
+}
+
+export function hasSelectedBuilder(world: World, selectedIds: ReadonlySet<number>): boolean {
+  if (selectedIds.size === 0) return false;
+  for (const unit of world.units) {
+    if (
+      unit.owner === 'player' &&
+      unit.hp > 0 &&
+      unit.type === 'builder' &&
+      selectedIds.has(unit.id)
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /**
  * Раскладка HUD по размерам вьюпорта (чистая функция, общая для рендера
- * и hit-test ввода). Нижняя панель найма — по центру, панель выделения —
- * справа, золото — слева сверху, таймер — сверху по центру.
+ * и hit-test ввода). Нижняя панель контекстная, панель выделения — справа,
+ * золото — слева сверху, таймер — сверху по центру.
  */
-export function computeHudLayout(viewportWidth: number, viewportHeight: number): HudLayout {
-  const buttonCount = UNIT_ORDER.length;
-  const buttonsWidth = buttonCount * HUD.buttonWidth + (buttonCount - 1) * HUD.buttonGap;
+export function computeHudLayout(
+  viewportWidth: number,
+  viewportHeight: number,
+  panel: HudPanel = createDefaultPanel(),
+): HudLayout {
+  const buttonCount = panel.mode === 'recruit' ? panel.unitTypes.length : panel.buildKinds.length;
+  const buttonsWidth = buttonCount * HUD.buttonWidth + Math.max(0, buttonCount - 1) * HUD.buttonGap;
   const queueCount = PRODUCTION.queueSize;
   const queueWidth = queueCount * HUD.queueSlotWidth + (queueCount - 1) * HUD.queueSlotGap;
   const contentWidth = Math.max(buttonsWidth, queueWidth);
@@ -45,26 +157,49 @@ export function computeHudLayout(viewportWidth: number, viewportHeight: number):
   const queueStartX = recruitPanel.x + (recruitPanel.width - queueWidth) / 2;
   const queueY = recruitPanel.y + HUD.panelPadding;
   const queueSlots: ScreenRect[] = [];
-  for (let i = 0; i < queueCount; i++) {
-    queueSlots.push({
-      x: Math.round(queueStartX + i * (HUD.queueSlotWidth + HUD.queueSlotGap)),
-      y: queueY,
-      width: HUD.queueSlotWidth,
-      height: HUD.queueSlotHeight,
-    });
+  if (panel.showQueue) {
+    for (let i = 0; i < queueCount; i++) {
+      queueSlots.push({
+        x: Math.round(queueStartX + i * (HUD.queueSlotWidth + HUD.queueSlotGap)),
+        y: queueY,
+        width: HUD.queueSlotWidth,
+        height: HUD.queueSlotHeight,
+      });
+    }
   }
+  const queueArea: ScreenRect = {
+    x: recruitPanel.x + HUD.panelPadding,
+    y: queueY,
+    width: contentWidth,
+    height: HUD.queueSlotHeight,
+  };
 
   const buttonsStartX = recruitPanel.x + (recruitPanel.width - buttonsWidth) / 2;
   const buttonsY = queueY + HUD.queueSlotHeight + HUD.queueGap;
-  const buttons: HudButton[] = UNIT_ORDER.map((unitType, i) => ({
-    unitType,
-    rect: {
-      x: Math.round(buttonsStartX + i * (HUD.buttonWidth + HUD.buttonGap)),
-      y: buttonsY,
-      width: HUD.buttonWidth,
-      height: HUD.buttonHeight,
-    },
-  }));
+  let buttons: HudButton[];
+  if (panel.mode === 'recruit') {
+    buttons = panel.unitTypes.map((unitType, i) => ({
+      kind: 'recruit' as const,
+      unitType,
+      rect: {
+        x: Math.round(buttonsStartX + i * (HUD.buttonWidth + HUD.buttonGap)),
+        y: buttonsY,
+        width: HUD.buttonWidth,
+        height: HUD.buttonHeight,
+      },
+    }));
+  } else {
+    buttons = panel.buildKinds.map((buildingKind, i) => ({
+      kind: 'build' as const,
+      buildingKind,
+      rect: {
+        x: Math.round(buttonsStartX + i * (HUD.buttonWidth + HUD.buttonGap)),
+        y: buttonsY,
+        width: HUD.buttonWidth,
+        height: HUD.buttonHeight,
+      },
+    }));
+  }
 
   const surrenderButton: ScreenRect = {
     x: viewportWidth - HUD.sideMargin - HUD.surrenderButtonWidth,
@@ -82,6 +217,12 @@ export function computeHudLayout(viewportWidth: number, viewportHeight: number):
     x: pauseButton.x - HUD.topButtonGap - HUD.soundButtonWidth,
     y: HUD.topMargin,
     width: HUD.soundButtonWidth,
+    height: HUD.topButtonHeight,
+  };
+  const helpButton: ScreenRect = {
+    x: soundButton.x - HUD.topButtonGap - HUD.helpButtonWidth,
+    y: HUD.topMargin,
+    width: HUD.helpButtonWidth,
     height: HUD.topButtonHeight,
   };
   let minimapY = viewportHeight - HUD.bottomMargin - HUD.minimapHeight;
@@ -103,7 +244,7 @@ export function computeHudLayout(viewportWidth: number, viewportHeight: number):
       HUD.sideMargin,
       Math.min(
         Math.round((viewportWidth - HUD.timerPanelWidth) / 2),
-        soundButton.x - HUD.topButtonGap - HUD.timerPanelWidth,
+        helpButton.x - HUD.topButtonGap - HUD.timerPanelWidth,
       ),
     ),
     y: HUD.topMargin,
@@ -142,12 +283,15 @@ export function computeHudLayout(viewportWidth: number, viewportHeight: number):
     },
     timerPanel,
     surrenderButton,
+    helpButton,
     soundButton,
     pauseButton,
     minimap,
     outcomePanel,
     restartButton,
     recruitPanel,
+    queueArea,
+    buildingId: panel.mode === 'recruit' ? panel.buildingId : null,
     selectionPanel: {
       x: viewportWidth - HUD.sideMargin - HUD.selectionPanelWidth,
       y: HUD.topMargin + HUD.topButtonHeight + HUD.topButtonGap,
@@ -180,12 +324,64 @@ export function selectionPanelMetrics(typeCount: number): SelectionPanelMetrics 
   return { lines, linesTop, barY, height };
 }
 
+export function canDemolishBuilding(building: Building): boolean {
+  return building.owner === 'player' && building.hp > 0 && building.kind !== 'castle';
+}
+
+export interface BuildingPanelMetrics {
+  statusOffsetY: number;
+  hpOffsetY: number;
+  barOffsetY: number;
+  height: number;
+  demolishButton: ScreenRect | null;
+}
+
+/** Раскладка панели выбранной постройки (статус, HP, кнопка «Снести»). */
+export function buildingSelectionPanelMetrics(
+  rect: ScreenRect,
+  building: Building,
+): BuildingPanelMetrics {
+  const linesTop = HUD.panelPadding + HUD.selectionTitleHeightPx;
+  const statusOffsetY = linesTop;
+  const hpOffsetY = linesTop + HUD.selectionLineHeightPx;
+  const barOffsetY =
+    linesTop +
+    2 * HUD.selectionLineHeightPx +
+    Math.round((HUD.selectionHpRowPx - HUD.hpBarHeightPx) / 2);
+  const baseHeight =
+    linesTop + 2 * HUD.selectionLineHeightPx + HUD.selectionHpRowPx + HUD.panelPadding;
+  const demolishButton = canDemolishBuilding(building)
+    ? {
+        x: rect.x + HUD.panelPadding,
+        y: rect.y + baseHeight,
+        width: rect.width - HUD.panelPadding * 2,
+        height: HUD.topButtonHeight,
+      }
+    : null;
+  const height = demolishButton
+    ? baseHeight + HUD.topButtonHeight + HUD.panelPadding
+    : baseHeight;
+  return { statusOffsetY, hpOffsetY, barOffsetY, height, demolishButton };
+}
+
+export function buildingSelectionPanelHeight(building: Building): number {
+  return buildingSelectionPanelMetrics(
+    { x: 0, y: 0, width: HUD.selectionPanelWidth, height: 0 },
+    building,
+  ).height;
+}
+
 /**
- * Высота панели выделения по фактическим живым выделенным юнитам:
- * 0 — панель не рисуется (нет выделенных/все погибли).
- * Одна строка на каждый тип + строка состояния/суммарного HP.
+ * Высота панели выделения по фактическому выделению: выбранная своя постройка
+ * или живые выделенные юниты (одна строка на тип + строка состояния/HP).
  */
-export function selectionPanelHeight(world: World, selectedIds: ReadonlySet<number>): number {
+export function selectionPanelHeight(
+  world: World,
+  selectedIds: ReadonlySet<number>,
+  selectedBuildingId: number | null = null,
+): number {
+  const building = findOwnAliveBuilding(world, selectedBuildingId);
+  if (building) return buildingSelectionPanelHeight(building);
   if (selectedIds.size === 0) return 0;
   const types = new Set<UnitType>();
   for (const unit of world.units) {

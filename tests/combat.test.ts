@@ -37,12 +37,13 @@ function buildingOf(world: World, owner: 'player' | 'ai', kind: Building['kind']
 describe('Множители урона (спека §7.1)', () => {
   it('матрица множителей совпадает со спекой', () => {
     expect(DAMAGE_MULTIPLIERS).toEqual({
-      infantry: { infantry: 1, archer: 0.75, cavalry: 2, siege: 1.5 },
-      archer: { infantry: 1.5, archer: 1, cavalry: 0.75, siege: 1 },
-      cavalry: { infantry: 0.75, archer: 1.5, cavalry: 1, siege: 2 },
-      siege: { infantry: 0.25, archer: 0.25, cavalry: 0.25, siege: 0.25 },
+      infantry: { infantry: 1, archer: 0.75, cavalry: 2, siege: 1.5, builder: 1 },
+      archer: { infantry: 1.5, archer: 1, cavalry: 0.75, siege: 1, builder: 1 },
+      cavalry: { infantry: 0.75, archer: 1.5, cavalry: 1, siege: 2, builder: 1 },
+      siege: { infantry: 0.25, archer: 0.25, cavalry: 0.25, siege: 0.25, builder: 1 },
+      builder: { infantry: 0, archer: 0, cavalry: 0, siege: 0, builder: 0 },
     });
-    const types: UnitType[] = ['infantry', 'archer', 'cavalry', 'siege'];
+    const types: UnitType[] = ['infantry', 'archer', 'cavalry', 'siege', 'builder'];
     for (const a of types) {
       for (const b of types) {
         expect(damageMultiplier(a, b)).toBe(DAMAGE_MULTIPLIERS[a][b]);
@@ -87,21 +88,46 @@ describe('Множители урона (спека §7.1)', () => {
 });
 
 describe('Автоатака', () => {
-  it('бездействующий юнит бьёт врага в радиусе дальности + 1, не двигаясь', () => {
+  it('бездействующий юнит дотягивается до врага в радиусе дальности + 1 и бьёт со своей дальности', () => {
     const world = freshWorld();
     const own = spawnUnit(world, 'player', 'archer', 30, 25);
-    // Лучник: дальность 5, агрессия 6 клеток. Цель на 6 клетках — в радиусе.
-    const enemy = spawnUnit(world, 'ai', 'infantry', 36, 25);
+    const startX = own.x;
+    // Лучник: дальность 5, агрессия 6 клеток. Цель на 6 клетках — замечена, но ещё не достать.
+    const enemy = spawnUnit(world, 'ai', 'siege', 36, 25);
     updateCombat(world, STEP);
-    expect(enemy.hp).toBeLessThan(enemy.maxHp);
+    expect(enemy.hp).toBe(enemy.maxHp);
     expect(own.destination).toBeNull();
     expect(own.autoTargetId).toBe(enemy.id);
+
+    let hitDistance: number | null = null;
+    for (let i = 0; i < 60 && hitDistance === null; i++) {
+      updateCombat(world, STEP);
+      if (enemy.hp < enemy.maxHp) hitDistance = (enemy.x - own.x) / TILE;
+    }
+    expect(hitDistance).not.toBeNull();
+    expect(hitDistance ?? Infinity).toBeLessThanOrEqual(UNITS.archer.attackRangeTiles + 1e-6);
+    expect(own.x - startX).toBeLessThanOrEqual(COMBAT.idleLeashTiles * TILE + 1e-6);
 
     const world2 = freshWorld();
     spawnUnit(world2, 'player', 'archer', 30, 25);
     const far = spawnUnit(world2, 'ai', 'infantry', 37, 25);
     updateCombat(world2, STEP);
     expect(far.hp).toBe(far.maxHp);
+  });
+
+  it('бездействующего юнита нельзя увести дальше 1 клетки от его места', () => {
+    const world = freshWorld();
+    const own = spawnUnit(world, 'player', 'infantry', 30, 25);
+    const startX = own.x;
+    const bait = spawnUnit(world, 'ai', 'cavalry', 32, 25);
+    for (let i = 0; i < 300; i++) {
+      bait.hp = bait.maxHp;
+      own.hp = own.maxHp;
+      bait.x = own.x + 1.6 * TILE;
+      updateCombat(world, STEP);
+    }
+    expect(own.x).toBeGreaterThan(startX);
+    expect(own.x - startX).toBeLessThanOrEqual(COMBAT.idleLeashTiles * TILE + 1e-6);
   });
 
   it('приказ движения отключает автоатаку, пока юнит идёт', () => {
