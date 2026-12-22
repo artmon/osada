@@ -8,6 +8,7 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "test": "vitest run",
+    "test:hook": "node --test .opencode/tests/review-gate.test.mjs",
     "test:watch": "vitest"
   },
   "devDependencies": {
