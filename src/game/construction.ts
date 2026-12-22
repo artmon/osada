@@ -14,6 +14,7 @@ import type {
   BuildableBuildingKind,
   Building,
   BuildingKind,
+  DeathFade,
   PlayerId,
   ProductionQueue,
   ResumeBuildCommand,
@@ -299,8 +300,14 @@ export function pushDeathFade(
   y: number,
   radius: number,
   owner: PlayerId,
+  unit?: Unit,
 ): void {
-  world.fades.push({ x, y, radius, owner, ttl: RENDER.deathFadeSec });
+  const fade: DeathFade = { x, y, radius, owner, ttl: RENDER.deathFadeSec };
+  if (unit) {
+    fade.unitType = unit.type;
+    fade.unitId = unit.id;
+  }
+  world.fades.push(fade);
 }
 
 /** Очистка ссылок после удаления постройки из world.buildings. */

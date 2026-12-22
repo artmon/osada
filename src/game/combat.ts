@@ -436,6 +436,7 @@ function removeDead(world: World): void {
       unit.y,
       UNITS[unit.type].radiusTiles * WORLD.tileSize,
       unit.owner,
+      unit,
     );
     world.units.splice(i, 1);
     if (unit.owner === 'player') world.stats.lost++;

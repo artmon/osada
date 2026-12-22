@@ -49,7 +49,6 @@ export const RENDER = {
   unitHpBarWidthPx: 28,
   unitHpBarHeightPx: 4,
   unitHpBarOffsetPx: 8,
-  unitOutlinePx: 2,
   hpMediumRatio: 0.5,
   hpLowRatio: 0.25,
   selectionRectFill: 'rgba(255, 255, 255, 0.08)',
@@ -59,8 +58,8 @@ export const RENDER = {
   veinPulseAmplitude: 0.15,
   buildingInsetPx: 3,
   buildingBattlements: 4,
-  /** Длительность затухания погибшего юнита/постройки, сек (спека §11). */
-  deathFadeSec: 0.2,
+  /** Длительность затухания погибшего юнита/постройки, сек (спека §11, этап 10: падение фигурки). */
+  deathFadeSec: 0.4,
   buildingHpBarWidthPx: 40,
   buildingHpBarHeightPx: 4,
   buildingHpBarOffsetPx: 6,
@@ -89,7 +88,6 @@ export const COLORS = {
     player: '#3b82f6',
     ai: '#ef4444',
   },
-  unitOutline: '#101010',
   attackFlash: '#fff3c4',
   hpBar: {
     background: 'rgba(0, 0, 0, 0.65)',
@@ -132,6 +130,29 @@ export const SPRITES = {
   frames: { idle: 2, walk: 6, attack: 4, build: 4 },
   /** Длительность одного цикла анимации, сек. */
   cycleSec: { idle: 1.6, walk: 0.6, attack: 0.7, build: 0.6 },
+  /** Ступени масштаба атласа (дизайн-пиксель → пиксели канвы); берётся наименьшая ≥ зум × DPR. */
+  atlasScales: [1, 2, 3],
+  /** Сколько построенных ступеней атласа держать в памяти (прошлая и текущая). */
+  atlasCacheSize: 2,
+  /** Зазор между ячейками атласа, px канвы: соседние кадры не «протекают» при сглаживании. */
+  atlasPaddingPx: 2,
+  /** На сколько ниже центра хитбокса стоят ноги фигурки, px мира: хитбокс приходится на ноги и корпус. */
+  footOffsetPx: 7,
+  /** Смещение по X (px мира), которое надо накопить, чтобы фигурка развернулась. */
+  facingHysteresisPx: 3,
+  /** Смещение за шаг симуляции (px мира), с которого юнит считается идущим: мелкие расталкивания не в счёт. */
+  moveEpsPx: 0.3,
+  /** Сколько секунд после последнего смещения юнит ещё считается идущим (шаг симуляции реже кадра). */
+  walkHoldSec: 0.12,
+  /** Разброс фазы анимации между юнитами (доля цикла на единицу id), чтобы строй не шагал в ногу. */
+  phaseSpreadPerId: 0.37,
+  /** Кольцо выделения у ног: отношение к полуширине тени и толщина линии, px экрана. */
+  selectionRingScale: 1.25,
+  selectionRingPx: 2,
+  /** Гибель: угол падения (рад) и облачко пыли. */
+  deathFallAngle: 1.45,
+  deathDustColor: 'rgba(214, 196, 160, 0.55)',
+  deathDustRadiusPx: 9,
   outlinePx: 1.1,
   shadow: 'rgba(0, 0, 0, 0.28)',
   /** Насколько темнее/светлее основного цвета команды её тень и блик (доля 0..1). */

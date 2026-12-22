@@ -448,7 +448,7 @@ describe('Постройки и осада', () => {
     }
   });
 
-  it('смерть юнита удаляет его, пишет статистику потерь и создаёт затухание 0.2 с', () => {
+  it('смерть юнита удаляет его, пишет статистику потерь и создаёт затухание с типом и id погибшего', () => {
     const world = freshWorld();
     const victim = spawnUnit(world, 'player', 'infantry', 30, 25);
     victim.hp = 0.1;
@@ -458,6 +458,8 @@ describe('Постройки и осада', () => {
     expect(world.stats.lost).toBe(1);
     expect(world.fades).toHaveLength(1);
     expect(world.fades[0].ttl).toBeCloseTo(RENDER.deathFadeSec, 6);
+    expect(world.fades[0].unitType).toBe('infantry');
+    expect(world.fades[0].unitId).toBe(victim.id);
   });
 
   it('атака ближней цели: пехота бьёт лучника с множителем ×0.75 в упор', () => {

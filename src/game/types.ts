@@ -191,12 +191,15 @@ export type SimEvent =
   | { type: 'alert' }
   | { type: 'outcome'; outcome: Exclude<Outcome, 'playing'> };
 
-/** Затухание погибшего юнита/постройки (спека §11, 0.2 с). */
+/** Затухание погибшего юнита/постройки (спека §11). */
 export interface DeathFade {
   x: number;
   y: number;
   radius: number;
   owner: PlayerId;
+  /** Только для рендера: тип и id погибшего юнита (у построек отсутствуют). */
+  unitType?: UnitType;
+  unitId?: number;
   ttl: number;
 }
 

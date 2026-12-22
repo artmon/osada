@@ -24,14 +24,16 @@ export interface SpriteBounds {
   bottom: number;
   /** Полуширина тени-эллипса. */
   shadowRx: number;
+  /** Высота макушки стоящей фигурки над точкой у ног (для HP-бара). */
+  headTop: number;
 }
 
 export const UNIT_SPRITE_BOUNDS: Record<UnitType, SpriteBounds> = {
-  infantry: { left: 16, right: 26, top: 40, bottom: 4, shadowRx: 9 },
-  archer: { left: 16, right: 25, top: 38, bottom: 4, shadowRx: 8 },
-  cavalry: { left: 24, right: 40, top: 50, bottom: 5, shadowRx: 17 },
-  siege: { left: 26, right: 26, top: 48, bottom: 5, shadowRx: 19 },
-  builder: { left: 16, right: 22, top: 40, bottom: 4, shadowRx: 8 },
+  infantry: { left: 16, right: 26, top: 40, bottom: 4, shadowRx: 9, headTop: 38 },
+  archer: { left: 16, right: 25, top: 38, bottom: 4, shadowRx: 8, headTop: 34 },
+  cavalry: { left: 24, right: 40, top: 50, bottom: 5, shadowRx: 17, headTop: 47 },
+  siege: { left: 26, right: 26, top: 48, bottom: 5, shadowRx: 19, headTop: 31 },
+  builder: { left: 16, right: 22, top: 40, bottom: 4, shadowRx: 8, headTop: 32 },
 };
 
 /** Какие анимации есть у типа юнита (строитель не атакует, остальные не строят). */

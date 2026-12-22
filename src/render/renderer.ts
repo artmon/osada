@@ -84,7 +84,9 @@ export class Renderer {
 
     this.drawDeathFades(ctx, camera, world, visible, fog);
     this.drawAttackLines(ctx, camera, world, visible, fog);
-    this.unitsLayer.draw(ctx, camera, world.units, selectedIds, fog);
+    // Плотность пикселей канвы (DPR) — для выбора ступени атласа спрайтов.
+    const pixelRatio = viewportWidth > 0 ? ctx.canvas.width / viewportWidth : 1;
+    this.unitsLayer.draw(ctx, camera, world, selectedIds, fog, pixelRatio);
     this.fogLayer.draw(ctx, camera, fog);
 
     if (placement) this.drawPlacementGhost(ctx, camera, world, placement);
@@ -152,6 +154,8 @@ export class Renderer {
     if (world.fades.length === 0) return;
     const zoom = camera.currentZoom;
     for (const fade of world.fades) {
+      // Гибель юнитов рисует UnitsLayer (падение фигурки); здесь — только постройки.
+      if (fade.unitType !== undefined) continue;
       if (
         fade.owner !== fog.owner &&
         !isCellVisible(fog, Math.floor(fade.x / TILE), Math.floor(fade.y / TILE))
