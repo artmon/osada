@@ -122,6 +122,47 @@ export const COLORS = {
   },
 } as const;
 
+/**
+ * Спрайты юнитов (этап 10, `.claude/grafika-i-animatsii.md`): только визуал, на симуляцию не влияет.
+ * Фигурки рисуются в «дизайн-пикселях» при клетке `designTilePx`, начало координат — у ног.
+ */
+export const SPRITES = {
+  designTilePx: 32,
+  /** Число кадров анимации в атласе. */
+  frames: { idle: 2, walk: 6, attack: 4, build: 4 },
+  /** Длительность одного цикла анимации, сек. */
+  cycleSec: { idle: 1.6, walk: 0.6, attack: 0.7, build: 0.6 },
+  outlinePx: 1.1,
+  shadow: 'rgba(0, 0, 0, 0.28)',
+  /** Насколько темнее/светлее основного цвета команды её тень и блик (доля 0..1). */
+  teamDarken: 0.32,
+  teamLighten: 0.38,
+  palette: {
+    outline: '#2a1d14',
+    skin: '#f2c79a',
+    skinShade: '#d9a273',
+    eye: '#2a1d14',
+    steel: '#c9d2dc',
+    steelDark: '#8c97a6',
+    wood: '#a9743f',
+    woodDark: '#70472a',
+    leather: '#8a5a33',
+    leatherLight: '#b98652',
+    cloth: '#e9dcc0',
+    pants: '#4a3b33',
+    boot: '#2f241d',
+    straw: '#e8c860',
+    strawDark: '#c29a3a',
+    horse: '#9b6a3f',
+    horseDark: '#6f4526',
+    horseMane: '#3a281c',
+    stone: '#9a9a94',
+    stoneDark: '#6d6d68',
+    rope: '#d8c08a',
+    string: '#f4ead0',
+  },
+} as const;
+
 // Террейн: значения пишутся в массив карты.
 export const TERRAIN = {
   PLAIN: 0,
