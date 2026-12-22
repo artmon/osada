@@ -13,6 +13,8 @@ registerHooks({
       ? { url: "data:text/javascript,export const Plugin={define:(p)=>p}", shortCircuit: true }
       : next(specifier, context),
 })
+// Рабочий лог хука тестами не засоряем. Путь читается при загрузке плагина.
+process.env.REVIEW_GATE_LOG = "/dev/null"
 const plugin = (await import("../plugins/review-gate/index.ts")).default
 
 const PARENT = "ses_parent"
@@ -199,8 +201,73 @@ test("ручной ревьюер засчитывается после паде
   await gate.idle()
   await gate.emit("failed", gate.reviewer())
   gate.sessions.set("ses_manual", { id: "ses_manual", agent: "reviewer", parentID: PARENT })
+  await gate.emit("started", "ses_manual")
   await gate.reply("ses_manual", "REVIEW: PASS")
   assert.equal(await gate.denied("git commit -m x"), false)
+})
+
+test("пока идёт ручное ревью, своё не запускается, а вердикт ручного засчитывается", async () => {
+  await gate.idle()
+  await gate.emit("failed", gate.reviewer())
+  gate.sessions.set("ses_manual", { id: "ses_manual", agent: "reviewer", parentID: PARENT })
+  await gate.emit("started", "ses_manual")
+  await gate.idle()
+  assert.equal(gate.briefs().length, 1)
+  await gate.reply("ses_manual", "REVIEW: PASS")
+  assert.equal(await gate.denied("git commit -m x"), false)
+})
+
+test("ручной ревьюер упал: хук запускает своего", async () => {
+  gate.sessions.set("ses_manual", { id: "ses_manual", agent: "reviewer", parentID: PARENT })
+  await gate.emit("started", "ses_manual")
+  await gate.idle()
+  assert.equal(gate.briefs().length, 0)
+  await gate.emit("failed", "ses_manual")
+  await gate.idle()
+  assert.equal(gate.briefs().length, 1)
+})
+
+test("дерево изменилось во время ручного ревью: его PASS не засчитан, хук ревьюит сам", async () => {
+  gate.sessions.set("ses_manual", { id: "ses_manual", agent: "reviewer", parentID: PARENT })
+  await gate.emit("started", "ses_manual")
+  writeFileSync(join(cwd, "a.txt"), "2")
+  await gate.idle()
+  assert.equal(gate.briefs().length, 1)
+  await gate.reply("ses_manual", "REVIEW: PASS")
+  assert.equal(await gate.denied("git commit -m x"), true)
+  await gate.reply(gate.reviewer(), "REVIEW: PASS")
+  assert.equal(await gate.denied("git commit -m x"), false)
+})
+
+test("то же без простоя родителя: PASS на старое дерево не засчитан", async () => {
+  gate.sessions.set("ses_manual", { id: "ses_manual", agent: "reviewer", parentID: PARENT })
+  await gate.emit("started", "ses_manual")
+  writeFileSync(join(cwd, "a.txt"), "2")
+  await gate.reply("ses_manual", "REVIEW: PASS")
+  assert.equal(await gate.denied("git commit -m x"), true)
+})
+
+test("новая задача после PASS: ручное ревью начинает с раунда 1 без старых замечаний", async () => {
+  await gate.idle()
+  await gate.reply(gate.reviewer(), "BLOCKER: беда\nREVIEW: CHANGES (1)")
+  writeFileSync(join(cwd, "a.txt"), "2")
+  await gate.idle()
+  await gate.reply(gate.reviewer(), "REVIEW: PASS")
+  writeFileSync(join(cwd, "a.txt"), "3")
+  gate.sessions.set("ses_manual", { id: "ses_manual", agent: "reviewer", parentID: PARENT })
+  await gate.emit("started", "ses_manual")
+  await gate.idle()
+  await gate.emit("failed", "ses_manual")
+  await gate.idle()
+  assert.match(gate.briefs().at(-1).text, /Раунд ревью: 1\./)
+  assert.doesNotMatch(gate.briefs().at(-1).text, /беда/)
+})
+
+test("чужой ревьюер не мешает запустить своего", async () => {
+  gate.sessions.set("ses_other", { id: "ses_other", agent: "reviewer", parentID: "ses_other_parent" })
+  await gate.emit("started", "ses_other")
+  await gate.idle()
+  assert.equal(gate.briefs().length, 1)
 })
 
 test("упавший ревьюер продолжен вручную: дубля нет, вердикт на изменённое дерево не засчитан", async () => {

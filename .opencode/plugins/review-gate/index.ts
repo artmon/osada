@@ -29,7 +29,7 @@ const REVIEWER_AGENT = "reviewer"
 const MAX_ROUNDS = 5
 const MAX_FAILURES = 3
 const FAILURE_COOLDOWN_MS = 15 * 60 * 1000
-const DEBUG_LOG = "/tmp/review-gate.log"
+const DEBUG_LOG = process.env.REVIEW_GATE_LOG ?? "/tmp/review-gate.log"
 const AUXILIARY_AGENTS = new Set(["plan", "explore", "general", "compaction", "title", "summary"])
 
 type Verdict = "PASS" | "CHANGES" | "INVALID" | "PENDING" | "FAILED"
@@ -223,10 +223,12 @@ export default Plugin.define({
     const busy = new Set<string>()
     // Сессии, которые выполняются прямо сейчас. PENDING без живого ревьюера означает, что
     // событие о его завершении потеряно (например, opencode перезапустили посреди ревью).
-    const running = new Map<string, number>()
+    // fingerprint — дерево на старте: вердикт относится только к нему.
+    const running = new Map<string, { run: number; fingerprint: string }>()
     let runCounter = 0
     const markRunning = (sessionID: string): void => {
-      running.set(sessionID, ++runCounter)
+      const fingerprint = running.get(sessionID)?.fingerprint ?? computeSnapshot(cwd).hash
+      running.set(sessionID, { run: ++runCounter, fingerprint })
     }
 
     dbg(`setup: cwd=${cwd} opencode=${ctx.app?.version}`)
@@ -322,10 +324,17 @@ export default Plugin.define({
         dbg(`ignore reviewer ${sessionID}: parent ${parentID} waits for ${state.reviewerSessionID}`)
         return
       }
+      const startedOn = running.get(sessionID)?.fingerprint
       const ownReview =
         state.verdict === "PENDING" ||
         (state.verdict === "FAILED" && state.reviewerSessionID === sessionID)
-      if (ownReview && state.fingerprint && state.fingerprint !== snapshot.hash) {
+      if (!ownReview && startedOn !== snapshot.hash) {
+        // Ревью запущено вручную, но на каком дереве — неизвестно или дерево уже другое.
+        dbg(`ignore reviewer ${sessionID}: дерево изменилось с начала ручного ревью`)
+        return
+      }
+      const stale = state.fingerprint !== snapshot.hash || (startedOn ?? snapshot.hash) !== snapshot.hash
+      if (ownReview && state.fingerprint && stale) {
         // во время ревью дерево изменилось — вердикт устарел
         await setState(parentID, { ...state, verdict: "INVALID", reviewerSessionID: sessionID, failures: 0 })
         return
@@ -348,6 +357,28 @@ export default Plugin.define({
         escalated: false,
       })
       dbg(`saved verdict ${verdict} for ${parentID} (round ${state.round ?? 1})`)
+    }
+
+    /** Выполняющийся ревьюер этой сессии, начавший работу на дереве с отпечатком fingerprint. */
+    async function findRunningReviewer(parentID: string, fingerprint: string): Promise<string | undefined> {
+      for (const [id, started] of [...running]) {
+        if (started.fingerprint !== fingerprint) continue
+        const session = unwrapData<any>(await ctx.session.get({ sessionID: id }).catch(() => undefined))
+        if (session?.agent === REVIEWER_AGENT && session.parentID === parentID) return id
+      }
+      return undefined
+    }
+
+    /** Раунд и прошлые замечания для ревью, которое последует за состоянием state. */
+    function nextReview(state: State): Pick<State, "lastFindings" | "failures"> & { round: number } {
+      // Сбой ревьюера раунд не тратит: повторяем тот же с теми же прошлыми замечаниями.
+      const retrying = state.verdict === "FAILED" || state.verdict === "PENDING"
+      const continuing = retrying || state.verdict === "CHANGES" || state.verdict === "INVALID"
+      return {
+        round: continuing && state.round ? state.round + (retrying ? 0 : 1) : 1,
+        lastFindings: continuing ? state.lastFindings : undefined,
+        failures: retrying ? state.failures : 0,
+      }
     }
 
     /** Основная сессия простаивает: при непроверенных изменениях запускаем ревьюера. */
@@ -382,6 +413,19 @@ export default Plugin.define({
         dbg(`session ${sessionID}: ревью уже идёт (${state.reviewerSessionID})`)
         return
       }
+      const manualReviewer = await findRunningReviewer(sessionID, snapshot.hash)
+      if (manualReviewer) {
+        // Ревью уже запущено вручную: ждём его вердикт на текущее дерево, а не запускаем второе.
+        await setState(sessionID, {
+          ...nextReview(state),
+          fingerprint: snapshot.hash,
+          verdict: "PENDING",
+          reviewerSessionID: manualReviewer,
+          escalated: false,
+        })
+        dbg(`session ${sessionID}: ждём запущенного вручную ревьюера ${manualReviewer}`)
+        return
+      }
       if (state.verdict === "PENDING") {
         state = await markFailed(sessionID, state, `reviewer ${state.reviewerSessionID} не выполняется`)
       }
@@ -405,10 +449,8 @@ export default Plugin.define({
         return
       }
 
-      // Сбой ревьюера раунд не тратит: повторяем тот же с теми же прошлыми замечаниями.
-      const retrying = state.verdict === "FAILED"
-      const continuing = retrying || state.verdict === "CHANGES" || state.verdict === "INVALID"
-      const round = continuing && state.round ? state.round + (retrying ? 0 : 1) : 1
+      const next = nextReview(state)
+      const round = next.round
       if (round > MAX_ROUNDS) {
         if (!state.escalated) {
           await setState(sessionID, { ...state, escalated: true })
@@ -450,11 +492,9 @@ export default Plugin.define({
       const pending: State = {
         fingerprint: snapshot.hash,
         verdict: "PENDING",
-        round,
+        ...next,
         reviewerSessionID,
-        lastFindings: continuing ? state.lastFindings : undefined,
         escalated: false,
-        failures: retrying ? state.failures : 0,
       }
       markRunning(reviewerSessionID)
       await setState(sessionID, pending)
@@ -463,7 +503,7 @@ export default Plugin.define({
         cwd,
         files: snapshot.changes,
         round,
-        previousFindings: continuing ? state.lastFindings : undefined,
+        previousFindings: next.lastFindings,
         hasCommits: hasCommits(),
       })
       try {
@@ -501,7 +541,7 @@ export default Plugin.define({
           const broken =
             event.type === "session.execution.failed" || event.type === "session.execution.interrupted"
           if (!succeeded && !broken) continue
-          const run = running.get(sessionID)
+          const run = running.get(sessionID)?.run
           const eventDir: string | undefined = event?.location?.directory
           if (eventDir && eventDir !== cwd) {
             running.delete(sessionID)
@@ -518,7 +558,7 @@ export default Plugin.define({
             if (succeeded) await maybeStartReview(sessionID)
           }).finally(() => {
             // Только после записи итога, иначе родитель примет законченное ревью за потерянное.
-            if (running.get(sessionID) === run) running.delete(sessionID)
+            if (running.get(sessionID)?.run === run) running.delete(sessionID)
           })
         }
         dbg("event subscription ended")

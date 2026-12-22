@@ -11,7 +11,7 @@ npm run build       # tsc --noEmit && vite build (dist/)
 npm run preview     # проверить собранное
 npm test            # vitest run (тесты логики в tests/, node-среда)
 npm run test:watch
-npm run test:hook   # тесты хука review-gate (opencode не нужен)
+npm run test:hook   # тесты хука review-gate (opencode не нужен, Node 22.18+)
 python3 scripts/generate-icons.py  # перегенерировать иконки PWA (нужен Pillow)
 ```
 
