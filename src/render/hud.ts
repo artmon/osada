@@ -15,6 +15,16 @@ import type {
   UnitType,
 } from '../game/types';
 import type { World } from '../game/world';
+import type { BuildingAtlas } from './sprites/buildingAtlas';
+import {
+  BUILDING_RISE,
+  buildingDesignHeight,
+  buildingDesignWidth,
+  drawBuildingFlag,
+} from './sprites/buildingSprites';
+import { teamPalette } from './sprites/primitives';
+import type { UnitAtlas } from './sprites/unitAtlas';
+import { UNIT_SPRITE_BOUNDS } from './sprites/unitSprites';
 
 function roundRectPath(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number): void {
   const radius = Math.min(r, w / 2, h / 2);
@@ -33,10 +43,52 @@ function roundRectPath(ctx: CanvasRenderingContext2D, x: number, y: number, w: n
 
 function drawPanel(ctx: CanvasRenderingContext2D, rect: ScreenRect, radius: number = HUD.panelRadius): void {
   roundRectPath(ctx, rect.x, rect.y, rect.width, rect.height, radius);
-  ctx.fillStyle = HUD.panelBg;
+  const fill = ctx.createLinearGradient(0, rect.y, 0, rect.y + rect.height);
+  fill.addColorStop(0, HUD.panelBgTop);
+  fill.addColorStop(1, HUD.panelBgBottom);
+  ctx.fillStyle = fill;
   ctx.fill();
-  ctx.lineWidth = 1;
+  ctx.lineWidth = 2;
   ctx.strokeStyle = HUD.panelBorder;
+  ctx.stroke();
+  roundRectPath(ctx, rect.x + 2, rect.y + 2, rect.width - 4, rect.height - 4, Math.max(0, radius - 2));
+  ctx.lineWidth = 1;
+  ctx.strokeStyle = HUD.panelInnerBorder;
+  ctx.stroke();
+}
+
+type ButtonState = 'normal' | 'ready' | 'active' | 'disabled';
+
+const BUTTON_FILL: Record<ButtonState, readonly [string, string]> = {
+  normal: HUD.buttonBg,
+  ready: HUD.buttonReadyBg,
+  active: HUD.buttonActiveBg,
+  disabled: HUD.buttonDisabledBg,
+};
+
+/** Кнопка «дерево»: градиент по состоянию, тёмная рамка, блик по верхней кромке. */
+function drawButton(
+  ctx: CanvasRenderingContext2D,
+  rect: ScreenRect,
+  state: ButtonState,
+  radius: number = HUD.buttonCornerRadius,
+): void {
+  roundRectPath(ctx, rect.x, rect.y, rect.width, rect.height, radius);
+  const colors = BUTTON_FILL[state];
+  const fill = ctx.createLinearGradient(0, rect.y, 0, rect.y + rect.height);
+  fill.addColorStop(0, colors[0]);
+  fill.addColorStop(1, colors[1]);
+  ctx.fillStyle = fill;
+  ctx.fill();
+  ctx.lineWidth = 1.5;
+  ctx.strokeStyle = state === 'active' ? HUD.accent : state === 'disabled' ? HUD.buttonDisabledBorder : HUD.buttonBorder;
+  ctx.stroke();
+  if (state === 'disabled') return;
+  ctx.beginPath();
+  ctx.moveTo(rect.x + radius, rect.y + 1.5);
+  ctx.lineTo(rect.x + rect.width - radius, rect.y + 1.5);
+  ctx.lineWidth = 1;
+  ctx.strokeStyle = HUD.buttonHighlight;
   ctx.stroke();
 }
 
@@ -45,125 +97,6 @@ function formatTime(seconds: number): string {
   const mm = Math.floor(total / 60);
   const ss = total % 60;
   return `${String(mm).padStart(2, '0')}:${String(ss).padStart(2, '0')}`;
-}
-
-/** Силуэт юнита для кнопок найма и слотов очереди. */
-export function drawUnitIcon(
-  ctx: CanvasRenderingContext2D,
-  type: UnitType,
-  cx: number,
-  cy: number,
-  radius: number,
-  fill: string,
-  stroke: string,
-): void {
-  ctx.beginPath();
-  switch (type) {
-    case 'infantry':
-      ctx.moveTo(cx, cy - radius);
-      ctx.lineTo(cx + radius, cy);
-      ctx.lineTo(cx, cy + radius);
-      ctx.lineTo(cx - radius, cy);
-      ctx.closePath();
-      break;
-    case 'archer':
-      ctx.moveTo(cx, cy - radius);
-      ctx.lineTo(cx + radius, cy + radius * 0.85);
-      ctx.lineTo(cx - radius, cy + radius * 0.85);
-      ctx.closePath();
-      break;
-    case 'cavalry':
-      ctx.moveTo(cx - radius * 1.15, cy - radius * 0.7);
-      ctx.lineTo(cx + radius * 1.3, cy);
-      ctx.lineTo(cx - radius * 1.15, cy + radius * 0.7);
-      ctx.lineTo(cx - radius * 0.5, cy);
-      ctx.closePath();
-      break;
-    case 'siege':
-      ctx.arc(cx, cy, radius * 0.8, 0, Math.PI * 2);
-      ctx.rect(cx - radius * 0.15, cy - radius * 0.22, radius * 1.25, radius * 0.44);
-      break;
-    case 'builder':
-      ctx.rect(cx - radius * 0.75, cy - radius * 0.75, radius * 1.5, radius * 1.5);
-      break;
-  }
-  ctx.fillStyle = fill;
-  ctx.fill();
-  ctx.lineWidth = 1;
-  ctx.strokeStyle = stroke;
-  ctx.stroke();
-  if (type === 'builder') {
-    ctx.beginPath();
-    ctx.moveTo(cx - radius * 0.6, cy + radius * 0.6);
-    ctx.lineTo(cx + radius * 0.65, cy - radius * 0.65);
-    ctx.strokeStyle = COLORS.vein;
-    ctx.lineWidth = Math.max(1, radius * 0.28);
-    ctx.stroke();
-  }
-}
-
-/** Иконка постройки для кнопок панели строителя. */
-export function drawBuildingIcon(
-  ctx: CanvasRenderingContext2D,
-  kind: BuildableBuildingKind,
-  cx: number,
-  cy: number,
-  radius: number,
-  fill: string,
-  stroke: string,
-): void {
-  ctx.beginPath();
-  if (kind === 'mine') {
-    ctx.moveTo(cx, cy - radius);
-    ctx.lineTo(cx + radius, cy);
-    ctx.lineTo(cx, cy + radius);
-    ctx.lineTo(cx - radius, cy);
-    ctx.closePath();
-  } else if (kind === 'stable') {
-    ctx.moveTo(cx, cy - radius);
-    ctx.lineTo(cx + radius, cy - radius * 0.25);
-    ctx.lineTo(cx + radius, cy + radius);
-    ctx.lineTo(cx - radius, cy + radius);
-    ctx.lineTo(cx - radius, cy - radius * 0.25);
-    ctx.closePath();
-  } else if (kind === 'workshop') {
-    ctx.rect(cx - radius, cy - radius * 0.7, radius * 2, radius * 1.7);
-  } else {
-    ctx.rect(cx - radius, cy - radius * 0.65, radius * 2, radius * 1.65);
-  }
-  ctx.fillStyle = fill;
-  ctx.fill();
-  ctx.lineWidth = 1;
-  ctx.strokeStyle = stroke;
-  ctx.stroke();
-
-  if (kind === 'barracks') {
-    ctx.beginPath();
-    ctx.moveTo(cx, cy - radius * 0.25);
-    ctx.lineTo(cx, cy + radius * 0.75);
-    ctx.moveTo(cx - radius * 0.4, cy + radius * 0.15);
-    ctx.lineTo(cx + radius * 0.4, cy + radius * 0.15);
-    ctx.strokeStyle = COLORS.vein;
-    ctx.stroke();
-  } else if (kind === 'stable') {
-    ctx.beginPath();
-    ctx.arc(cx, cy + radius * 0.15, radius * 0.45, Math.PI * 0.15, Math.PI * 0.85, true);
-    ctx.strokeStyle = COLORS.vein;
-    ctx.stroke();
-  } else if (kind === 'workshop') {
-    ctx.beginPath();
-    ctx.arc(cx, cy + radius * 0.15, radius * 0.35, 0, Math.PI * 2);
-    ctx.strokeStyle = COLORS.vein;
-    ctx.stroke();
-  } else {
-    ctx.beginPath();
-    ctx.moveTo(cx, cy - radius * 0.5);
-    ctx.lineTo(cx, cy + radius * 0.5);
-    ctx.moveTo(cx - radius * 0.5, cy);
-    ctx.lineTo(cx + radius * 0.5, cy);
-    ctx.strokeStyle = COLORS.vein;
-    ctx.stroke();
-  }
 }
 
 function hpColor(ratio: number): string {
@@ -191,6 +124,72 @@ function buildingStatusText(building: Building): string {
 
 /** HUD: золото и доход, таймер, найм/постройки, очередь, выделение, сдача и исход. */
 export class HudLayer {
+  /** Ступень атласа текущего кадра — та же, что у юнитов на карте: лишний лист не строится. */
+  private atlasScale = 1;
+  private readonly playerPalette = teamPalette(COLORS.teams.player);
+
+  /** Иконки берутся из тех же атласов, что и фигурки на карте. */
+  constructor(
+    private readonly unitAtlas: UnitAtlas,
+    private readonly buildingAtlas: BuildingAtlas,
+  ) {}
+
+  /** Фигурка юнита (кадр «стоит»), вписанная в квадрат `box` с центром (cx, cy). */
+  private drawUnitIcon(
+    ctx: CanvasRenderingContext2D,
+    type: UnitType,
+    cx: number,
+    cy: number,
+    box: number,
+    enabled: boolean,
+  ): void {
+    const bounds = UNIT_SPRITE_BOUNDS[type];
+    const width = bounds.left + bounds.right;
+    const height = bounds.top + bounds.bottom;
+    const k = Math.min(box / width, box / height);
+    ctx.imageSmoothingEnabled = true;
+    ctx.globalAlpha = enabled ? 1 : HUD.iconDisabledAlpha;
+    this.unitAtlas.drawFrame(
+      ctx,
+      this.atlasScale,
+      type,
+      'player',
+      'idle',
+      0,
+      cx - ((bounds.right - bounds.left) / 2) * k,
+      cy - ((bounds.bottom - bounds.top) / 2) * k,
+      k,
+      false,
+    );
+    ctx.globalAlpha = 1;
+  }
+
+  /** Спрайт постройки с флагом, вписанный в квадрат `box` с центром (cx, cy). */
+  private drawBuildingIcon(
+    ctx: CanvasRenderingContext2D,
+    kind: BuildableBuildingKind,
+    cx: number,
+    cy: number,
+    box: number,
+    enabled: boolean,
+  ): void {
+    const width = buildingDesignWidth(kind);
+    const rise = BUILDING_RISE[kind];
+    const height = buildingDesignHeight(kind) + rise;
+    const k = Math.min(box / width, box / height);
+    const left = cx - (width * k) / 2;
+    const top = cy - (height * k) / 2 + rise * k;
+    ctx.imageSmoothingEnabled = true;
+    ctx.globalAlpha = enabled ? 1 : HUD.iconDisabledAlpha;
+    this.buildingAtlas.drawBuilding(ctx, this.atlasScale, kind, 'player', left, top, k);
+    ctx.save();
+    ctx.translate(left, top);
+    ctx.scale(k, k);
+    drawBuildingFlag(ctx, kind, this.playerPalette, 0);
+    ctx.restore();
+    ctx.globalAlpha = 1;
+  }
+
   draw(
     ctx: CanvasRenderingContext2D,
     viewportWidth: number,
@@ -202,7 +201,9 @@ export class HudLayer {
     attackMoveMode: boolean,
     paused = false,
     muted = false,
+    atlasScale = 1,
   ): void {
+    this.atlasScale = atlasScale;
     this.drawGold(ctx, layout.goldPanel, world);
     this.drawTimer(ctx, layout.timerPanel, world.timeSec);
     this.drawRecruitPanel(ctx, layout, world);
@@ -226,12 +227,7 @@ export class HudLayer {
     label: string,
     active: boolean,
   ): void {
-    roundRectPath(ctx, rect.x, rect.y, rect.width, rect.height, HUD.buttonCornerRadius);
-    ctx.fillStyle = active ? HUD.buttonReadyBg : HUD.buttonBg;
-    ctx.fill();
-    ctx.lineWidth = 1;
-    ctx.strokeStyle = active ? HUD.accent : HUD.buttonBorder;
-    ctx.stroke();
+    drawButton(ctx, rect, active ? 'active' : 'normal');
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillStyle = HUD.text;
@@ -293,12 +289,7 @@ export class HudLayer {
     this.drawOutcomeStat(ctx, left, right, y, 'Потрачено золота', `${world.stats.goldSpent}`);
 
     const button = layout.restartButton;
-    roundRectPath(ctx, button.x, button.y, button.width, button.height, HUD.buttonCornerRadius);
-    ctx.fillStyle = HUD.buttonReadyBg;
-    ctx.fill();
-    ctx.lineWidth = 1;
-    ctx.strokeStyle = HUD.buttonBorder;
-    ctx.stroke();
+    drawButton(ctx, button, 'ready');
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillStyle = HUD.text;
@@ -376,12 +367,16 @@ export class HudLayer {
       for (let i = 0; i < layout.queueSlots.length; i++) {
         const slot = layout.queueSlots[i];
         const orderType = i < queue.orders.length ? queue.orders[i] : null;
-        roundRectPath(ctx, slot.x, slot.y, slot.width, slot.height, HUD.slotCornerRadius);
-        ctx.fillStyle = orderType ? HUD.buttonBg : 'rgba(255, 255, 255, 0.04)';
-        ctx.fill();
-        ctx.lineWidth = 1;
-        ctx.strokeStyle = orderType ? HUD.buttonBorder : 'rgba(107, 91, 69, 0.3)';
-        ctx.stroke();
+        if (orderType) {
+          drawButton(ctx, slot, 'normal', HUD.slotCornerRadius);
+        } else {
+          roundRectPath(ctx, slot.x, slot.y, slot.width, slot.height, HUD.slotCornerRadius);
+          ctx.fillStyle = HUD.slotEmptyBg;
+          ctx.fill();
+          ctx.lineWidth = 1;
+          ctx.strokeStyle = HUD.slotEmptyBorder;
+          ctx.stroke();
+        }
 
         if (!orderType) {
           ctx.textAlign = 'center';
@@ -393,7 +388,7 @@ export class HudLayer {
         }
         const iconCx = i === 0 ? slot.x + 18 : slot.x + slot.width / 2;
         const iconCy = i === 0 ? slot.y + slot.height / 2 - 3 : slot.y + slot.height / 2;
-        drawUnitIcon(ctx, orderType, iconCx, iconCy, 9, COLORS.teams.player, HUD.text);
+        this.drawUnitIcon(ctx, orderType, iconCx, iconCy, HUD.queueIconBoxPx, true);
 
         if (i === 0) {
           const buildTime = UNITS[orderType].buildTimeSec;
@@ -434,23 +429,9 @@ export class HudLayer {
       if (button.kind === 'recruit') {
         const stats = UNITS[button.unitType];
         const enabled = canQueueRecruit(world, 'player', button.unitType, layout.buildingId);
-        roundRectPath(ctx, r.x, r.y, r.width, r.height, HUD.buttonCornerRadius);
-        ctx.fillStyle = enabled ? HUD.buttonReadyBg : HUD.buttonDisabledBg;
-        ctx.fill();
-        ctx.lineWidth = 1;
-        ctx.strokeStyle = enabled ? HUD.buttonBorder : HUD.buttonDisabledBorder;
-        ctx.stroke();
+        drawButton(ctx, r, enabled ? 'ready' : 'disabled');
 
-        const iconColor = enabled ? COLORS.teams.player : 'rgba(59, 130, 246, 0.35)';
-        drawUnitIcon(
-          ctx,
-          button.unitType,
-          r.x + 24,
-          r.y + r.height / 2,
-          HUD.iconSizePx,
-          iconColor,
-          enabled ? HUD.text : HUD.textDisabled,
-        );
+        this.drawUnitIcon(ctx, button.unitType, r.x + 24, r.y + r.height / 2, HUD.iconBoxPx, enabled);
 
         ctx.textAlign = 'left';
         ctx.textBaseline = 'middle';
@@ -471,23 +452,9 @@ export class HudLayer {
 
       const stats = BUILDINGS[button.buildingKind];
       const enabled = world.gold.player >= (stats.cost ?? 0);
-      roundRectPath(ctx, r.x, r.y, r.width, r.height, HUD.buttonCornerRadius);
-      ctx.fillStyle = enabled ? HUD.buttonReadyBg : HUD.buttonDisabledBg;
-      ctx.fill();
-      ctx.lineWidth = 1;
-      ctx.strokeStyle = enabled ? HUD.buttonBorder : HUD.buttonDisabledBorder;
-      ctx.stroke();
+      drawButton(ctx, r, enabled ? 'ready' : 'disabled');
 
-      const iconColor = enabled ? COLORS.teams.player : 'rgba(59, 130, 246, 0.35)';
-      drawBuildingIcon(
-        ctx,
-        button.buildingKind,
-        r.x + 24,
-        r.y + r.height / 2,
-        HUD.iconSizePx,
-        iconColor,
-        enabled ? HUD.text : HUD.textDisabled,
-      );
+      this.drawBuildingIcon(ctx, button.buildingKind, r.x + 24, r.y + r.height / 2, HUD.iconBoxPx, enabled);
 
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
@@ -642,12 +609,7 @@ export class HudLayer {
 
     if (metrics.demolishButton) {
       const b = metrics.demolishButton;
-      roundRectPath(ctx, b.x, b.y, b.width, b.height, HUD.buttonCornerRadius);
-      ctx.fillStyle = HUD.buttonBg;
-      ctx.fill();
-      ctx.lineWidth = 1;
-      ctx.strokeStyle = HUD.buttonBorder;
-      ctx.stroke();
+      drawButton(ctx, b, 'normal');
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillStyle = HUD.text;

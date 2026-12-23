@@ -40,7 +40,8 @@ interface UnitVisual {
  * при появлении юнита). Враги в тумане не рисуются.
  */
 export class UnitsLayer {
-  private readonly atlas = new UnitAtlas();
+  /** Атлас общий с HUD: иконки найма — те же фигурки. */
+  readonly atlas = new UnitAtlas();
   private readonly visuals = new Map<number, UnitVisual>();
   private order = new Int32Array(256);
   private sortKeys = new Float64Array(256);

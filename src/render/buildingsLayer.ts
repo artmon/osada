@@ -34,7 +34,8 @@ export interface PlacementPreview {
  * через `DepthOccluders`. Только чтение мира, без аллокаций на постройку за кадр.
  */
 export class BuildingsLayer implements DepthOccluders {
-  private readonly atlas = new BuildingAtlas();
+  /** Атлас общий с HUD: иконки построек — те же спрайты. */
+  readonly atlas = new BuildingAtlas();
   private readonly palettes = {
     player: teamPalette(COLORS.teams.player),
     ai: teamPalette(COLORS.teams.ai),

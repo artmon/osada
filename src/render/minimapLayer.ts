@@ -110,11 +110,14 @@ export class MinimapLayer {
 
     // Подложка-панель под миникартой.
     const pad = HUD.minimapPanelPadding;
-    ctx.fillStyle = HUD.panelBg;
+    ctx.fillStyle = HUD.panelBgBottom;
     ctx.fillRect(rect.x - pad, rect.y - pad, rect.width + pad * 2, rect.height + pad * 2);
     ctx.strokeStyle = HUD.panelBorder;
+    ctx.lineWidth = 2;
+    ctx.strokeRect(rect.x - pad, rect.y - pad, rect.width + pad * 2, rect.height + pad * 2);
+    ctx.strokeStyle = HUD.panelInnerBorder;
     ctx.lineWidth = 1;
-    ctx.strokeRect(rect.x - pad + 0.5, rect.y - pad + 0.5, rect.width + pad * 2 - 1, rect.height + pad * 2 - 1);
+    ctx.strokeRect(rect.x - pad + 1.5, rect.y - pad + 1.5, rect.width + pad * 2 - 3, rect.height + pad * 2 - 3);
 
     const prevSmoothing = ctx.imageSmoothingEnabled;
     ctx.imageSmoothingEnabled = false;

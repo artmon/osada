@@ -16,6 +16,7 @@ import { HudLayer } from './hud';
 import { MapLayer } from './mapLayer';
 import { MinimapLayer } from './minimapLayer';
 import { drawVeinSprite } from './sprites/veinSprite';
+import { atlasScaleFor } from './sprites/unitAnimation';
 import { UnitsLayer } from './unitsLayer';
 
 const TILE = WORLD.tileSize;
@@ -33,7 +34,7 @@ export class Renderer {
   private readonly unitsLayer = new UnitsLayer();
   private readonly buildingsLayer = new BuildingsLayer();
   private readonly fxLayer = new FxLayer();
-  private readonly hudLayer = new HudLayer();
+  private readonly hudLayer = new HudLayer(this.unitsLayer.atlas, this.buildingsLayer.atlas);
 
   constructor(map: GameMap) {
     this.mapLayer = new MapLayer(map);
@@ -105,6 +106,7 @@ export class Renderer {
       attackMoveMode,
       paused,
       muted,
+      atlasScaleFor(zoom, pixelRatio),
     );
   }
 

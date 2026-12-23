@@ -261,7 +261,8 @@ export const TERRAIN_ART = {
 
 /**
  * Снаряды, частицы и «живой мир» (этап 10.4): только визуал, урон по-прежнему мгновенный.
- * Размеры — px мира, времена — секунды симуляции (на паузе эффекты замирают).
+ * Размеры — px мира, времена — секунды симуляции (на паузе эффекты замирают;
+ * после исхода партии уже летящее доигрывается по реальному времени).
  */
 export const FX = {
   /** Размеры пулов: при переполнении новые эффекты просто не появляются. */
@@ -577,8 +578,11 @@ export const HUD = {
   bottomMargin: 12,
   panelPadding: 10,
   panelRadius: 8,
-  panelBg: 'rgba(20, 17, 12, 0.86)',
-  panelBorder: 'rgba(245, 240, 225, 0.18)',
+  /** Панели «тёмное дерево»: градиент сверху вниз, тёмная рамка и светлая кромка внутри. */
+  panelBgTop: 'rgba(66, 46, 28, 0.94)',
+  panelBgBottom: 'rgba(38, 26, 16, 0.94)',
+  panelBorder: '#1c120a',
+  panelInnerBorder: 'rgba(214, 170, 110, 0.34)',
   text: '#f5f0e1',
   textMuted: 'rgba(245, 240, 225, 0.62)',
   textDisabled: 'rgba(245, 240, 225, 0.3)',
@@ -586,11 +590,20 @@ export const HUD = {
   buttonWidth: 124,
   buttonHeight: 68,
   buttonGap: 8,
-  buttonBg: '#2c251b',
-  buttonReadyBg: '#3a3022',
-  buttonDisabledBg: '#1d1913',
-  buttonBorder: '#6b5b45',
-  buttonDisabledBorder: 'rgba(107, 91, 69, 0.4)',
+  /** Кнопки: градиент [верх, низ] по состояниям, блик по верхней кромке. */
+  buttonBg: ['#4a3622', '#33251a'],
+  buttonReadyBg: ['#7a5a34', '#553c22'],
+  buttonActiveBg: ['#8f6a2c', '#63481c'],
+  buttonDisabledBg: ['#2a2019', '#211912'],
+  buttonBorder: '#1c120a',
+  buttonDisabledBorder: 'rgba(28, 18, 10, 0.6)',
+  buttonHighlight: 'rgba(255, 226, 170, 0.28)',
+  slotEmptyBg: 'rgba(0, 0, 0, 0.22)',
+  slotEmptyBorder: 'rgba(28, 18, 10, 0.5)',
+  /** Иконки-спрайты: сторона квадрата на кнопке и в слоте очереди, прозрачность недоступной. */
+  iconBoxPx: 40,
+  queueIconBoxPx: 26,
+  iconDisabledAlpha: 0.38,
   queueSlotWidth: 64,
   queueSlotHeight: 44,
   queueSlotGap: 6,
@@ -624,7 +637,6 @@ export const HUD = {
   fontPx: 13,
   smallFontPx: 11,
   timerFontPx: 18,
-  iconSizePx: 20,
   hpBarHeightPx: 8,
   progressBarHeightPx: 5,
   buttonCornerRadius: 6,
