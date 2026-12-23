@@ -38,41 +38,98 @@ export function canStep(
   return true;
 }
 
+/**
+ * Маска проходимости всей карты (1 — можно стоять) для данного набора препятствий.
+ * Обходы карты ниже читают её вместо вызова `isWalkable` на каждого соседа: в Luau
+ * вызовы функций дороги, и без маски одно поле строилось десятки миллисекунд.
+ */
+function walkableMask(map: GameMap, blocked: ReadonlySet<number> | undefined): number[] {
+  const mask = filled(map.cols * map.rows, 0);
+  let index = 0;
+  for (let row = 0; row < map.rows; row++) {
+    for (let col = 0; col < map.cols; col++) {
+      if (isWalkable(map, col, row, blocked)) mask[index] = 1;
+      index++;
+    }
+  }
+  return mask;
+}
+
+/**
+ * Клетка-сосед (col + dc, row + dr) по правилам `canStep`, но по готовой маске;
+ * -1 — шагнуть нельзя (край карты, препятствие или срез угла).
+ */
+function stepIndex(mask: number[], cols: number, rows: number, col: number, row: number, dc: number, dr: number): number {
+  const nextCol = col + dc;
+  const nextRow = row + dr;
+  if (nextCol < 0 || nextRow < 0 || nextCol >= cols || nextRow >= rows) return -1;
+  const index = nextRow * cols + nextCol;
+  if (mask[index] === 0) return -1;
+  if (dc !== 0 && dr !== 0) {
+    if (mask[row * cols + nextCol] === 0) return -1;
+    if (mask[nextRow * cols + col] === 0) return -1;
+  }
+  return index;
+}
+
+/**
+ * Двоичная куча по стоимости на двух параллельных массивах — без объекта на запись.
+ * Порядок выдачи равных стоимостей зависит только от порядка вставок, поэтому
+ * маршруты детерминированы.
+ */
 class MinHeap {
-  private readonly items: Array<{ index: number; cost: number }> = [];
+  private readonly indices: number[] = [];
+  private readonly costs: number[] = [];
+  private size = 0;
+  /** Стоимость записи, которую вернул последний `pop`. */
+  poppedCost = 0;
 
   count(): number {
-    return len(this.items);
+    return this.size;
   }
 
   push(index: number, cost: number): void {
-    this.items.push({ index, cost });
-    let i = len(this.items) - 1;
+    const indices = this.indices;
+    const costs = this.costs;
+    let i = this.size;
+    this.size++;
     while (i > 0) {
       const parent = (i - 1) >> 1;
-      if (this.items[parent].cost <= this.items[i].cost) break;
-      [this.items[parent], this.items[i]] = [this.items[i], this.items[parent]];
+      if (costs[parent] <= cost) break;
+      indices[i] = indices[parent];
+      costs[i] = costs[parent];
       i = parent;
     }
+    indices[i] = index;
+    costs[i] = cost;
   }
 
-  pop(): { index: number; cost: number } | undefined {
-    if (len(this.items) === 0) return undefined;
-    const top = this.items[0];
-    const last = this.items.pop();
-    if (last && len(this.items) > 0) {
-      this.items[0] = last;
+  /** Индекс клетки с наименьшей стоимостью; -1 — куча пуста. */
+  pop(): number {
+    if (this.size === 0) return -1;
+    const indices = this.indices;
+    const costs = this.costs;
+    const top = indices[0];
+    this.poppedCost = costs[0];
+    this.size--;
+    const size = this.size;
+    if (size > 0) {
+      const lastIndex = indices[size];
+      const lastCost = costs[size];
       let i = 0;
       for (;;) {
         const left = i * 2 + 1;
+        if (left >= size) break;
         const right = left + 1;
-        let smallest = i;
-        if (left < len(this.items) && this.items[left].cost < this.items[smallest].cost) smallest = left;
-        if (right < len(this.items) && this.items[right].cost < this.items[smallest].cost) smallest = right;
-        if (smallest === i) break;
-        [this.items[smallest], this.items[i]] = [this.items[i], this.items[smallest]];
-        i = smallest;
+        // При равенстве — левый потомок, как и раньше (правый берётся только строго меньший).
+        const child = right < size && costs[right] < costs[left] ? right : left;
+        if (costs[child] >= lastCost) break;
+        indices[i] = indices[child];
+        costs[i] = costs[child];
+        i = child;
       }
+      indices[i] = lastIndex;
+      costs[i] = lastCost;
     }
     return top;
   }
@@ -99,30 +156,32 @@ export class FlowField {
   }
 
   private compute(targets: readonly TilePoint[]): void {
+    const cols = this.map.cols;
+    const rows = this.map.rows;
+    const mask = walkableMask(this.map, this.blocked);
+    const dist = this.dist;
     const heap = new MinHeap();
     for (const target of targets) {
-      if (!isWalkable(this.map, target.col, target.row, this.blocked)) continue;
+      if (!inBounds(this.map, target.col, target.row)) continue;
       const index = tileIndex(this.map, target.col, target.row);
-      if (this.dist[index] > 0) {
-        this.dist[index] = 0;
+      if (mask[index] === 0) continue;
+      if (dist[index] > 0) {
+        dist[index] = 0;
         heap.push(index, 0);
       }
     }
     while (heap.count() > 0) {
       const current = heap.pop();
-      if (!current) break;
-      if (current.cost > this.dist[current.index]) continue;
-      const col = current.index % this.map.cols;
-      const row = floor(current.index / this.map.cols);
+      const cost = heap.poppedCost;
+      if (cost > dist[current]) continue;
+      const col = current % cols;
+      const row = floor(current / cols);
       for (const step of STEPS) {
-        if (!canStep(this.map, this.blocked, col, row, step.dc, step.dr)) continue;
-        const nextCol = col + step.dc;
-        const nextRow = row + step.dr;
-        if (!inBounds(this.map, nextCol, nextRow)) continue;
-        const nextIndex = tileIndex(this.map, nextCol, nextRow);
-        const nextCost = current.cost + step.cost;
-        if (nextCost < this.dist[nextIndex]) {
-          this.dist[nextIndex] = nextCost;
+        const nextIndex = stepIndex(mask, cols, rows, col, row, step.dc, step.dr);
+        if (nextIndex < 0) continue;
+        const nextCost = cost + step.cost;
+        if (nextCost < dist[nextIndex]) {
+          dist[nextIndex] = nextCost;
           heap.push(nextIndex, nextCost);
         }
       }
@@ -170,7 +229,10 @@ export function findPath(
 ): TilePoint[] | undefined {
   if (!isWalkable(map, start.col, start.row, blocked)) return undefined;
   if (!isWalkable(map, goal.col, goal.row, blocked)) return undefined;
-  const size = map.cols * map.rows;
+  const cols = map.cols;
+  const rows = map.rows;
+  const size = cols * rows;
+  const mask = walkableMask(map, blocked);
   const gScore = filled(size, INF);
   const cameFrom = filled(size, -1);
   const closed = filled(size, 0);
@@ -178,36 +240,34 @@ export function findPath(
   const goalIndex = tileIndex(map, goal.col, goal.row);
   const open = new MinHeap();
   gScore[startIndex] = 0;
-  open.push(startIndex, heuristic(start, goal));
+  open.push(startIndex, heuristic(start.col, start.row, goal));
 
   while (open.count() > 0) {
     const current = open.pop();
-    if (!current) break;
-    if (closed[current.index]) continue;
-    closed[current.index] = 1;
-    if (current.index === goalIndex) {
+    if (closed[current] !== 0) continue;
+    closed[current] = 1;
+    if (current === goalIndex) {
       const path: TilePoint[] = [];
       let index = goalIndex;
       while (index !== -1) {
-        path.push({ col: index % map.cols, row: floor(index / map.cols) });
+        path.push({ col: index % cols, row: floor(index / cols) });
         index = cameFrom[index];
       }
       reverseInPlace(path);
       return path;
     }
-    const col = current.index % map.cols;
-    const row = floor(current.index / map.cols);
+    const col = current % cols;
+    const row = floor(current / cols);
+    const currentScore = gScore[current];
     for (const step of STEPS) {
-      if (!canStep(map, blocked, col, row, step.dc, step.dr)) continue;
-      const neighborCol = col + step.dc;
-      const neighborRow = row + step.dr;
-      const neighborIndex = tileIndex(map, neighborCol, neighborRow);
-      if (closed[neighborIndex]) continue;
-      const tentative = gScore[current.index] + step.cost;
+      const neighborIndex = stepIndex(mask, cols, rows, col, row, step.dc, step.dr);
+      if (neighborIndex < 0) continue;
+      if (closed[neighborIndex] !== 0) continue;
+      const tentative = currentScore + step.cost;
       if (tentative < gScore[neighborIndex]) {
         gScore[neighborIndex] = tentative;
-        cameFrom[neighborIndex] = current.index;
-        open.push(neighborIndex, tentative + heuristic({ col: neighborCol, row: neighborRow }, goal));
+        cameFrom[neighborIndex] = current;
+        open.push(neighborIndex, tentative + heuristic(col + step.dc, row + step.dr, goal));
       }
     }
   }
@@ -293,20 +353,23 @@ export class FlowFieldCache {
 
 /** Разметить связные области проходимых клеток по тем же правилам шага, что и у маршрутов. */
 function labelRegions(map: GameMap, blocked: ReadonlySet<number> | undefined): number[] {
-  const regions = filled(map.cols * map.rows, -1);
+  const cols = map.cols;
+  const rows = map.rows;
+  const mask = walkableMask(map, blocked);
+  const regions = filled(cols * rows, -1);
   const stack: number[] = [];
   let nextRegion = 0;
-  for (let start = 0; start < len(regions); start++) {
+  for (let start = 0; start < cols * rows; start++) {
     if (regions[start] >= 0) continue;
-    if (!isWalkable(map, start % map.cols, floor(start / map.cols), blocked)) continue;
+    if (mask[start] === 0) continue;
     regions[start] = nextRegion;
     stack.push(start);
     for (let index = stack.pop(); index !== undefined; index = stack.pop()) {
-      const col = index % map.cols;
-      const row = floor(index / map.cols);
+      const col = index % cols;
+      const row = floor(index / cols);
       for (const step of STEPS) {
-        if (!canStep(map, blocked, col, row, step.dc, step.dr)) continue;
-        const neighbor = tileIndex(map, col + step.dc, row + step.dr);
+        const neighbor = stepIndex(mask, cols, rows, col, row, step.dc, step.dr);
+        if (neighbor < 0) continue;
         if (regions[neighbor] >= 0) continue;
         regions[neighbor] = nextRegion;
         stack.push(neighbor);
@@ -318,9 +381,9 @@ function labelRegions(map: GameMap, blocked: ReadonlySet<number> | undefined): n
 }
 
 /** Октильная эвристика (шаг 1 по ортогонали, √2 по диагонали). */
-function heuristic(from: TilePoint, to: TilePoint): number {
-  const dx = abs(from.col - to.col);
-  const dy = abs(from.row - to.row);
+function heuristic(col: number, row: number, to: TilePoint): number {
+  const dx = abs(col - to.col);
+  const dy = abs(row - to.row);
   const short = min(dx, dy);
   const long = max(dx, dy);
   return long - short + short * DIAG;

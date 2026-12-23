@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { TERRAIN, type Terrain } from '../src/game/constants';
 import { createMap, isWalkable, tileIndex, type GameMap } from '../src/game/map';
-import { canStep, findPath, FlowField, type TilePoint } from '../src/game/pathfinding';
+import { canStep, findPath, FlowField, FlowFieldCache, type TilePoint } from '../src/game/pathfinding';
+import { createWorld } from '../src/game/world';
 
 function makePlainMap(cols: number, rows: number): GameMap {
   return { cols, rows, terrain: new Array<Terrain>(cols * rows).fill(TERRAIN.PLAIN) };
@@ -144,5 +145,53 @@ describe('Pathfinding: A* и flow field', () => {
     expect(singleTarget.distAt(2, 0)).toBe(Infinity);
     const unreachableTarget = new FlowField(small, [{ col: 1, row: 0 }]);
     expect(unreachableTarget.distAt(0, 0)).toBe(Infinity);
+  });
+
+  it('поле и связность на боевой карте совпадают с эталоном по правилам canStep', () => {
+    // Поле строится по маске проходимости, а не через canStep на каждого соседа:
+    // эталон ниже — прямые релаксации Беллмана — Форда с canStep, без кучи и маски.
+    const world = createWorld(map);
+    const blocked = world.blockedTiles;
+    const target = { col: 40, row: 40 };
+    const reference = new Array<number>(map.cols * map.rows).fill(Infinity);
+    reference[tileIndex(map, target.col, target.row)] = 0;
+    for (let changed = true; changed; ) {
+      changed = false;
+      for (let row = 0; row < map.rows; row++) {
+        for (let col = 0; col < map.cols; col++) {
+          const from = reference[tileIndex(map, col, row)];
+          if (from === Infinity) continue;
+          for (let dr = -1; dr <= 1; dr++) {
+            for (let dc = -1; dc <= 1; dc++) {
+              if (dc === 0 && dr === 0) continue;
+              if (!canStep(map, blocked, col, row, dc, dr)) continue;
+              const cost = from + (dc !== 0 && dr !== 0 ? Math.SQRT2 : 1);
+              const index = tileIndex(map, col + dc, row + dr);
+              if (cost < reference[index] - 1e-9) {
+                reference[index] = cost;
+                changed = true;
+              }
+            }
+          }
+        }
+      }
+    }
+
+    const field = new FlowField(map, [target], blocked);
+    const cache = new FlowFieldCache(map, 2);
+    let reachable = 0;
+    for (let row = 0; row < map.rows; row++) {
+      for (let col = 0; col < map.cols; col++) {
+        const expected = reference[tileIndex(map, col, row)];
+        if (expected === Infinity) {
+          expect(field.distAt(col, row), `клетка (${col},${row})`).toBe(Infinity);
+        } else {
+          expect(field.distAt(col, row), `клетка (${col},${row})`).toBeCloseTo(expected, 6);
+          reachable++;
+        }
+        expect(cache.connected({ col, row }, target, blocked), `связность (${col},${row})`).toBe(expected !== Infinity);
+      }
+    }
+    expect(reachable).toBeGreaterThan(1000);
   });
 });
