@@ -13,11 +13,20 @@ export const NET = {
   /** Период отправки снапшота и надёжного состояния, сек (10 раз/с). */
   snapshotIntervalSec: 0.1,
   /**
-   * Юнитов в одном пакете: 8 байт заголовка + 80 × 10 байт = 808 байт.
+   * Юнитов в одном пакете: 8 байт заголовка + 76 × 12 байт = 920 байт, и ещё до 8 выстрелов
+   * башен по 8 байт в первом пакете — 984 байта.
    * UnreliableRemoteEvent отбрасывает пакеты больше 1000 байт.
    */
-  unitsPerPacket: 80,
-  unitRowSize: 5,
+  unitsPerPacket: 76,
+  /** Строка юнита: id, x, y, hp, флаги, смещение цели атаки по x и по y. */
+  unitRowSize: 7,
+  /** Строка стреляющей башни: id постройки, x и y цели. */
+  towerRowSize: 3,
+  maxTowerShots: 8,
+  /** Смещение цели атаки от юнита едет байтом со знаком в единицах по 8 пикселей (±31 клетка). */
+  aimScale: 8,
+  /** Башня считается стреляющей, пока её строка приходила не дольше этого времени назад. */
+  towerShotHoldSec: 0.3,
   buildingRowSize: 8,
   /** Строка очереди найма: id здания (0 — замок), прогресс 0..20, ждёт слот 0/1, затем заказы. */
   queueRowSize: 3 + PRODUCTION.queueSize,
@@ -129,9 +138,23 @@ export function hpToByte(hp: number, maxHp: number): number {
   return max(1, min(255, ceil((hp / maxHp) * 255)));
 }
 
-/** Байт флагов юнита: тип (0..7) + сторона × 8 + атакует × 16. */
-export function packUnitFlags(unitType: UnitType, owner: PlayerId, attacking: boolean): number {
-  return unitTypeCode(unitType) + ownerCode(owner) * 8 + (attacking ? 16 : 0);
+/** Байт флагов юнита: тип (0..7) + сторона × 8 + атакует × 16 + строит × 32. */
+export function packUnitFlags(unitType: UnitType, owner: PlayerId, attacking: boolean, working: boolean): number {
+  return unitTypeCode(unitType) + ownerCode(owner) * 8 + (attacking ? 16 : 0) + (working ? 32 : 0);
+}
+
+/** Строитель занят стройкой (стоит у постройки и возводит её). */
+export function flagsWorking(flags: number): boolean {
+  return floor(flags / 32) % 2 === 1;
+}
+
+/** Смещение цели от юнита (пиксели мира) → целое −127..127 для байта со знаком. */
+export function quantizeAim(deltaPx: number): number {
+  return max(-127, min(127, round(deltaPx / NET.aimScale)));
+}
+
+export function dequantizeAim(value: number): number {
+  return value * NET.aimScale;
 }
 
 export function flagsUnitTypeCode(flags: number): number {

@@ -126,6 +126,13 @@ export function makeLabel(
 	return label;
 }
 
+let clickHandler: (() => void) | undefined;
+
+/** Что делать при нажатии любой кнопки интерфейса (звук щелчка). */
+export function setClickHandler(handler: () => void): void {
+	clickHandler = handler;
+}
+
 export function makeButton(parent: Instance, size: UDim2, position: UDim2, text: string, textSize: number): TextButton {
 	const button = new Instance("TextButton");
 	button.Size = size;
@@ -158,6 +165,9 @@ export function makeButton(parent: Instance, size: UDim2, position: UDim2, text:
 		if (!hovered) return;
 		hovered = false;
 		if (button.Active) button.BackgroundColor3 = baseColor;
+	});
+	button.Activated.Connect(() => {
+		if (button.Active && clickHandler !== undefined) clickHandler();
 	});
 	button.Parent = parent;
 	return button;

@@ -32,10 +32,12 @@ import {
   BUILDING_KINDS,
   buildingKindCode,
   buildingKindOfCode,
+  dequantizeAim,
   dequantizePos,
   flagsAttacking,
   flagsOwnerCode,
   flagsUnitTypeCode,
+  flagsWorking,
   GONE,
   hpToByte,
   NET,
@@ -45,6 +47,7 @@ import {
   ownerOfCode,
   packUnitFlags,
   progressToSteps,
+  quantizeAim,
   quantizePos,
   unitTypeCode,
   unitTypeOfCode,
@@ -100,19 +103,33 @@ describe('протокол', () => {
     expect(hpToByte(17.5, 35)).toBe(128);
   });
 
-  it('флаги юнита кодируют тип, сторону и атаку без потерь', () => {
+  it('флаги юнита кодируют тип, сторону, атаку и стройку без потерь', () => {
     const owners: PlayerId[] = ['player', 'ai'];
     for (const unitType of UNIT_ORDER) {
       for (const owner of owners) {
         for (const attacking of [false, true]) {
-          const flags = packUnitFlags(unitType, owner, attacking);
-          expect(flags).toBeLessThanOrEqual(255);
-          expect(unitTypeOfCode(flagsUnitTypeCode(flags))).toBe(unitType);
-          expect(ownerOfCode(flagsOwnerCode(flags))).toBe(owner);
-          expect(flagsAttacking(flags)).toBe(attacking);
+          for (const working of [false, true]) {
+            const flags = packUnitFlags(unitType, owner, attacking, working);
+            expect(flags).toBeLessThanOrEqual(255);
+            expect(unitTypeOfCode(flagsUnitTypeCode(flags))).toBe(unitType);
+            expect(ownerOfCode(flagsOwnerCode(flags))).toBe(owner);
+            expect(flagsAttacking(flags)).toBe(attacking);
+            expect(flagsWorking(flags)).toBe(working);
+          }
         }
       }
     }
+  });
+
+  it('смещение цели атаки помещается в байт со знаком и покрывает любую дальность', () => {
+    let longest = 0;
+    for (const unitType of UNIT_ORDER) longest = Math.max(longest, UNITS[unitType].attackRangeTiles);
+    // Цель-постройка задаётся центром: к дальности добавляется половина замка.
+    const reachPx = (longest + 3) * TILE;
+    expect(Math.abs(dequantizeAim(quantizeAim(reachPx)) - reachPx)).toBeLessThanOrEqual(NET.aimScale / 2);
+    expect(quantizeAim(-reachPx)).toBe(-quantizeAim(reachPx));
+    expect(quantizeAim(1e6)).toBe(127);
+    expect(quantizeAim(-1e6)).toBe(-127);
   });
 
   it('коды типов и построек обратимы, чужие коды отвергаются', () => {
@@ -133,11 +150,13 @@ describe('протокол', () => {
   });
 
   it('пакет снапшота не превышает лимит UnreliableRemoteEvent в 1000 байт', () => {
-    expect(8 + NET.unitsPerPacket * 10).toBeLessThanOrEqual(1000);
+    // 8 байт заголовка, 12 на юнита, 8 на стреляющую башню (спека §5.3).
+    expect(8 + NET.unitsPerPacket * 12 + NET.maxTowerShots * 8).toBeLessThanOrEqual(1000);
     expect(packetCount([])).toBe(1);
     expect(packetCount(new Array(NET.unitRowSize * NET.unitsPerPacket).fill(0))).toBe(1);
     expect(packetCount(new Array(NET.unitRowSize * (NET.unitsPerPacket + 1)).fill(0))).toBe(2);
     expect(packetCount(new Array(NET.unitRowSize * 120).fill(0))).toBe(2);
+    expect(NET.unitsPerPacket * 2).toBeGreaterThanOrEqual(120);
   });
 });
 
@@ -176,6 +195,64 @@ describe('репликация юнитов с фильтром тумана', (
     expect(rows[at + 3]).toBe(128);
     expect(unitTypeOfCode(flagsUnitTypeCode(rows[at + 4]))).toBe('cavalry');
     expect(flagsAttacking(rows[at + 4])).toBe(true);
+  });
+
+  it('у атакующего строка несёт смещение до цели, у остальных — нули', () => {
+    const core = createSoloMatch();
+    const near = fieldNear('player');
+    const archer = spawnUnit(core.world, 'player', 'archer', near.col, near.row);
+    const idle = spawnUnit(core.world, 'player', 'infantry', near.col + 1, near.row + 1);
+    archer.attackFlashTtl = 0.1;
+    archer.attackFlashX = archer.x + 96;
+    archer.attackFlashY = archer.y - 40;
+    // Старая цель у того, кто уже не бьёт, клиенту не уходит.
+    idle.attackFlashX = 5;
+    idle.attackFlashY = 5;
+    refreshFog(core);
+
+    const { rows } = collectUnitRows(core.world, core.fog, core.view);
+    const at = rows.indexOf(archer.id);
+    expect(dequantizeAim(rows[at + 5])).toBe(96);
+    expect(dequantizeAim(rows[at + 6])).toBe(-40);
+    const other = rows.indexOf(idle.id);
+    expect(rows[other + 5]).toBe(0);
+    expect(rows[other + 6]).toBe(0);
+  });
+
+  it('флаг стройки — только у строителя, который стоит у своей стройки', () => {
+    const core = createSoloMatch();
+    const near = fieldNear('player');
+    const builder = spawnUnit(core.world, 'player', 'builder', near.col, near.row);
+    refreshFog(core);
+    const flagsOf = (): number => {
+      const { rows } = collectUnitRows(core.world, core.fog, core.view);
+      return rows[rows.indexOf(builder.id) + 4];
+    };
+    expect(flagsWorking(flagsOf())).toBe(false);
+    builder.buildTargetId = 12345;
+    builder.destination = { col: near.col + 3, row: near.row };
+    expect(flagsWorking(flagsOf())).toBe(false);
+    builder.destination = undefined;
+    expect(flagsWorking(flagsOf())).toBe(true);
+  });
+
+  it('выстрел своей башни уходит всегда, чужой — только из видимых клеток', () => {
+    const core = createSoloMatch();
+    const ownTower = core.world.buildings.find((b) => b.owner === 'player' && b.kind === 'tower');
+    const enemyTower = core.world.buildings.find((b) => b.owner === 'ai' && b.kind === 'tower');
+    if (!ownTower || !enemyTower) throw new Error('нет башен');
+    for (const tower of [ownTower, enemyTower]) {
+      tower.shotTtl = 0.2;
+      tower.shotX = 400;
+      tower.shotY = 300;
+    }
+    refreshFog(core);
+
+    const { towers } = collectUnitRows(core.world, core.fog, core.view);
+    expect(towers).toEqual([ownTower.id, quantizePos(400), quantizePos(300)]);
+
+    ownTower.shotTtl = 0;
+    expect(collectUnitRows(core.world, core.fog, core.view).towers).toEqual([]);
   });
 
   it('пропавший юнит попадает в gone с причиной: ушёл в туман или погиб', () => {
@@ -428,7 +505,7 @@ describe('ядро матча', () => {
 
 describe('состояние клиента', () => {
   function row(id: number, x: number, y: number, unitType: UnitType = 'infantry', owner: PlayerId = 'player'): number[] {
-    return [id, quantizePos(x), quantizePos(y), 255, packUnitFlags(unitType, owner, false)];
+    return [id, quantizePos(x), quantizePos(y), 255, packUnitFlags(unitType, owner, false, false), 0, 0];
   }
 
   it('юнит создаётся из снапшота и плавно доводится до новой позиции', () => {

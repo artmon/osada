@@ -3,6 +3,7 @@
 
 import { BUILDINGS, COMBAT, ECONOMY, PRODUCTION, SELECTION, UNITS } from 'game/constants';
 import type { BuildingKind, UnitType } from 'game/types';
+import type { UnitStateKey } from './hudModel';
 
 export type Locale = 'ru' | 'en';
 
@@ -39,6 +40,9 @@ export interface Strings {
   queueEmpty: string;
   queuePaused: string;
   underConstruction: string;
+  buildingReady: string;
+  mineIncome: string;
+  unitStates: Record<UnitStateKey, string>;
   notReady: string;
   hintDefault: string;
   hintAttackMove: string;
@@ -84,6 +88,9 @@ const RU: Strings = {
   queueEmpty: 'Очередь пуста',
   queuePaused: 'лимит армии',
   underConstruction: 'Строится',
+  buildingReady: 'Готово',
+  mineIncome: `Добыча +${ECONOMY.veinIncomePerSec}/с`,
+  unitStates: { building: 'строит', attacking: 'атакует', moving: 'движется', idle: 'бездействует' },
   notReady: 'Здание ещё строится',
   hintDefault: 'ЛКМ — выделить / приказ · ПКМ — снять выделение · Q — атака-движение · Пробел — стоп',
   hintAttackMove: 'Атака-движение: укажите точку (ЛКМ) · ПКМ — отмена',
@@ -192,6 +199,9 @@ const EN: Strings = {
   queueEmpty: 'Queue is empty',
   queuePaused: 'army limit',
   underConstruction: 'Under construction',
+  buildingReady: 'Ready',
+  mineIncome: `Mining +${ECONOMY.veinIncomePerSec}/s`,
+  unitStates: { building: 'building', attacking: 'attacking', moving: 'moving', idle: 'idle' },
   notReady: 'Building is not finished yet',
   hintDefault: 'LMB — select / order · RMB — deselect · Q — attack-move · Space — stop',
   hintAttackMove: 'Attack-move: pick a point (LMB) · RMB — cancel',

@@ -9,6 +9,7 @@ import { MAP_STUDS, VIEW } from "../shared/cameraMath";
 import {
 	applyHud,
 	applySnapshotRows,
+	applyTowerShots,
 	applyState,
 	buildFogSource,
 	createClientStore,
@@ -21,8 +22,11 @@ import { STRINGS, type Locale } from "../shared/strings";
 import { unpackUnitRows, waitForRemotes } from "../shared/wire";
 import { CameraController } from "./camera";
 import { EntityView } from "./entities";
+import { FxView } from "./fx";
+import { SoundBoard } from "./sound";
+import { enemyNearCastle } from "../shared/fxModel";
 import { FogView } from "./fogView";
-import { makeScreenGui, refreshScales } from "./gui";
+import { makeScreenGui, refreshScales, setClickHandler } from "./gui";
 import { Hud } from "./hud";
 import { InputController } from "./input";
 import { Minimap } from "./minimap";
@@ -54,6 +58,12 @@ const fogView = new FogView(worldFolder, terrain);
 // До начала партии вся карта под туманом: за меню не видно ни леса, ни жил.
 fogView.apply(createFogGrid(map, "player"));
 const entities = new EntityView(worldFolder);
+const sound = new SoundBoard();
+const fx = new FxView(worldFolder, (id, nowSec) => sound.play(id, nowSec));
+setClickHandler(() => sound.play("tick", os.clock()));
+/** Первую секунду партии «юнит готов» молчит: стартовый снапшот — не найм. */
+const ARRIVAL_GRACE_SEC = 1;
+let matchStartedAtSec = 0;
 const overlays = new Overlays(worldFolder);
 
 function castleFocus(owner: PlayerId): Vector2 {
@@ -161,6 +171,7 @@ screens.showMenu(true);
 // --- Сеть ---------------------------------------------------------------------------------
 
 const snapshotRows: number[] = [];
+const snapshotTowers: number[] = [];
 
 function outcomeName(outcome: number): string {
 	if (outcome === OUTCOME_CODE.victory) return "победа";
@@ -180,6 +191,8 @@ remotes.state.OnClientEvent.Connect((...args: unknown[]) => {
 		outcomeShown = false;
 		readySentAtSec = undefined;
 		entities.clear();
+		fx.clear();
+		matchStartedAtSec = os.clock();
 		fogView.reset();
 		minimap.reset();
 		input.reset();
@@ -218,13 +231,15 @@ remotes.state.OnClientEvent.Connect((...args: unknown[]) => {
 remotes.snapshot.OnClientEvent.Connect((packet: unknown) => {
 	if (store === undefined) return;
 	if (!typeIs(packet, "buffer")) return;
-	const seq = unpackUnitRows(packet, snapshotRows);
+	const seq = unpackUnitRows(packet, snapshotRows, snapshotTowers);
 	if (seq < 0) {
 		snapshotErrors++;
 		if (snapshotErrors === 1) warn(`${LOG} битый пакет снапшота (${buffer.len(packet)} Б)`);
 		return;
 	}
-	applySnapshotRows(store, seq, snapshotRows, os.clock());
+	const nowSec = os.clock();
+	applySnapshotRows(store, seq, snapshotRows, nowSec);
+	applyTowerShots(store, seq, snapshotTowers, nowSec);
 });
 
 // --- Кадр ---------------------------------------------------------------------------------
@@ -285,7 +300,13 @@ RunService.RenderStepped.Connect((dt) => {
 		overlays.update(current, selection, now, dt);
 		if (current === undefined || grid === undefined) return;
 
+		// Эффекты читают состояние юнитов до того, как отрисовка заберёт очередь погибших.
+		fx.update(current, now, dt);
 		entities.sync(current, now);
+		if (current.arrivals > 0) {
+			if (now - matchStartedAtSec > ARRIVAL_GRACE_SEC) sound.play("unitReady", now);
+			current.arrivals = 0;
+		}
 		fogTimerSec -= dt;
 		if (fogTimerSec <= 0) {
 			fogTimerSec = FOG_INTERVAL_SEC;
@@ -293,6 +314,7 @@ RunService.RenderStepped.Connect((dt) => {
 			recomputeFog(buildFogSource(current, map), grid);
 			fogView.apply(grid);
 			minimap.updateSlow(current, grid);
+			if (current.outcome === OUTCOME_CODE.playing && enemyNearCastle(current)) sound.play("alert", now);
 		}
 		const [viewMin, viewMax] = viewBounds();
 		minimap.updateFast(current, now, viewMin, viewMax);
@@ -306,6 +328,8 @@ RunService.RenderStepped.Connect((dt) => {
 				// Итог показывается один раз; пока он открыт, статистика дообновляется.
 				if (!outcomeShown) {
 					outcomeShown = true;
+					if (current.outcome === OUTCOME_CODE.victory) sound.play("victory", now);
+					else if (current.outcome === OUTCOME_CODE.defeat) sound.play("defeat", now);
 					screens.showOutcome(current);
 				} else if (screens.isOutcomeVisible()) {
 					screens.showOutcome(current);

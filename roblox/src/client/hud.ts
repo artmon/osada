@@ -9,9 +9,11 @@ import {
 	canDemolish,
 	canRecruit,
 	formatTime,
+	buildingStatusKey,
 	ownVeinCount,
 	resolveHudPanel,
 	summarizeSelection,
+	unitStateKey,
 	type HudPanel,
 	type UiSelection,
 } from "../shared/hudModel";
@@ -335,9 +337,14 @@ export class Hud {
 		if (building !== undefined) {
 			setVisible(this.side, true);
 			setText(this.sideTitle, strings.buildingNames[building.kind]);
+			const status = buildingStatusKey(building);
 			setText(
 				this.sideLines,
-				building.complete ? "" : `${strings.underConstruction} ${math.floor(building.progress * 100)}%`,
+				status === "construction"
+					? `${strings.underConstruction} ${math.floor(building.progress * 100)}%`
+					: status === "mining"
+						? strings.mineIncome
+						: strings.buildingReady,
 			);
 			this.setHp(building.hp, building.maxHp);
 			const demolishable = canDemolish(store, building);
@@ -358,7 +365,15 @@ export class Hud {
 				this.sideTitle,
 				only.count > 1 ? `${strings.unitNames[only.unitType]} × ${only.count}` : strings.unitNames[only.unitType],
 			);
-			setText(this.sideLines, "");
+			// У одного юнита — чем он занят; у группы одного типа строка пустая.
+			let state = "";
+			if (summary.total === 1) {
+				for (const id of selection.unitIds) {
+					const unit = store.units.get(id);
+					if (unit !== undefined) state = strings.unitStates[unitStateKey(unit)];
+				}
+			}
+			setText(this.sideLines, state);
 		} else {
 			setText(this.sideTitle, `${strings.army}: ${summary.total}`);
 			let lines = "";

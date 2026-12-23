@@ -16,6 +16,7 @@ import {
   NET,
   ownerCode,
   packUnitFlags,
+  quantizeAim,
   progressToSteps,
   quantizePos,
   queueProgressSteps,
@@ -40,8 +41,10 @@ export function createClientView(owner: PlayerId): ClientView {
 }
 
 export interface UnitRows {
-  /** Плоский массив: id, x, y, hp, флаги — NET.unitRowSize чисел на юнита. */
+  /** Плоский массив: id, x, y, hp, флаги, цель dx, dy — NET.unitRowSize чисел на юнита. */
   rows: number[];
+  /** Плоский массив: id башни, x и y цели — стреляющие сейчас башни, которые клиент вправе видеть. */
+  towers: number[];
   /** Плоский массив пар: id, причина (GONE) — юниты, пропавшие с прошлого раза. */
   gone: number[];
 }
@@ -65,7 +68,25 @@ export function collectUnitRows(world: World, fog: FogGrid, view: ClientView): U
     rows.push(quantizePos(unit.x));
     rows.push(quantizePos(unit.y));
     rows.push(hpToByte(unit.hp, unit.maxHp));
-    rows.push(packUnitFlags(unit.type, unit.owner, unit.attackFlashTtl > 0));
+    const attacking = unit.attackFlashTtl > 0;
+    const working = unit.type === 'builder' && unit.buildTargetId !== undefined && unit.destination === undefined;
+    rows.push(packUnitFlags(unit.type, unit.owner, attacking, working));
+    // Куда бьёт: клиенту нужно для разворота, снаряда и искр. Цель — в пределах дальности
+    // атаки, то есть рядом с юнитом, которого клиент и так видит.
+    rows.push(attacking ? quantizeAim(unit.attackFlashX - unit.x) : 0);
+    rows.push(attacking ? quantizeAim(unit.attackFlashY - unit.y) : 0);
+  }
+
+  const towers: number[] = [];
+  for (const building of world.buildings) {
+    if (len(towers) >= NET.maxTowerShots * NET.towerRowSize) break;
+    if (building.shotTtl === undefined || building.shotTtl <= 0) continue;
+    if (building.shotX === undefined || building.shotY === undefined) continue;
+    const own = building.owner === view.owner;
+    if (!own && !anyCellVisible(fog, building.col, building.row, building.cols, building.rows)) continue;
+    towers.push(building.id);
+    towers.push(quantizePos(building.shotX));
+    towers.push(quantizePos(building.shotY));
   }
 
   for (const id of view.sentUnits) {
@@ -75,7 +96,7 @@ export function collectUnitRows(world: World, fog: FogGrid, view: ClientView): U
   }
 
   view.sentUnits = nowVisible;
-  return { rows, gone };
+  return { rows, gone, towers };
 }
 
 function buildingRow(building: Building): number[] {

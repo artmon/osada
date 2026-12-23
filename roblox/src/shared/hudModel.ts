@@ -27,6 +27,7 @@ import {
   type ClientStore,
   type ClientUnit,
 } from './clientState';
+import { isMoving } from './fxModel';
 import { NET, OP, unitTypeCode, veinCode } from './protocol';
 
 const TILE = WORLD.tileSize;
@@ -351,6 +352,25 @@ export interface SelectionSummary {
   hp: number;
   maxHp: number;
   total: number;
+}
+
+export type UnitStateKey = 'building' | 'attacking' | 'moving' | 'idle';
+
+/**
+ * Чем занят юнит, насколько это видно клиенту (как в вебе: стройка, бой, движение, покой).
+ * Строитель по дороге к стройке для клиента «движется»: цель стройки не реплицируется.
+ */
+export function unitStateKey(unit: ClientUnit): UnitStateKey {
+  if (unit.working) return 'building';
+  if (unit.attacking) return 'attacking';
+  if (isMoving(unit)) return 'moving';
+  return 'idle';
+}
+
+/** Строка состояния выбранной постройки: что она сейчас делает. */
+export function buildingStatusKey(building: ClientBuilding): 'construction' | 'mining' | 'ready' {
+  if (!building.complete) return 'construction';
+  return building.kind === 'mine' ? 'mining' : 'ready';
 }
 
 export function summarizeSelection(store: ClientStore, selection: UiSelection): SelectionSummary {

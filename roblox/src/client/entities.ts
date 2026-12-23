@@ -4,6 +4,8 @@
 import type { BuildingKind, UnitType } from "game/types";
 import { interpolationAlpha, type ClientBuilding, type ClientStore, type ClientUnit } from "../shared/clientState";
 import { pxToStuds, VIEW } from "../shared/cameraMath";
+import { OUTCOME_CODE } from "../shared/protocol";
+import { animPhase, attackStyle, isMoving, releasePhase, unitAnimOf, type UnitAnim } from "../shared/fxModel";
 import { makePart, PALETTE } from "./parts";
 
 const Workspace = game.GetService("Workspace");
@@ -17,6 +19,60 @@ const PARKED = new CFrame(0, -500, 0);
 const UNIT_SCALE = 1.35;
 /** Сдвиг меньше этого (пиксели мира) не меняет направление взгляда юнита. */
 const TURN_THRESHOLD_PX = 0.5;
+const TAU = math.pi * 2;
+
+/** Программные анимации (спека §6.1): размахи в стадах и радианах. */
+const ANIM = {
+	idleBob: 0.04,
+	walkBob: 0.16,
+	cavalryBob: 0.3,
+	walkLean: 0.07,
+	meleeLunge: 0.6,
+	meleeLean: 0.32,
+	archerLean: 0.2,
+	siegeRecoil: 0.45,
+	siegeLean: 0.1,
+	buildLean: 0.42,
+	/** Гибель: фигурка падает набок, затем уходит в землю. */
+	deathSec: 0.9,
+	deathFallShare: 0.35,
+	deathSinkFrom: 0.5,
+	maxDying: 48,
+	/** Недостроенная постройка растёт от этой доли высоты до полной. */
+	buildMinHeight: 0.2,
+} as const;
+
+/** Пик 0→1→0 в фазе `peak` цикла: замах до пика, возврат после. */
+function peakAt(phase: number, peak: number): number {
+	return phase < peak ? phase / peak : (1 - phase) / (1 - peak);
+}
+
+/** Поза юнита относительно его точки на земле: «вперёд» — −Z, наклон вперёд — отрицательный X. */
+function unitPose(unit: ClientUnit, anim: UnitAnim, phase: number): CFrame {
+	if (anim === "walk") {
+		const bob = math.abs(math.sin(phase * TAU)) * (unit.type === "cavalry" ? ANIM.cavalryBob : ANIM.walkBob);
+		return new CFrame(0, bob, 0).mul(CFrame.Angles(-ANIM.walkLean, 0, math.sin(phase * TAU) * ANIM.walkLean));
+	}
+	if (anim === "attack") {
+		const peak = releasePhase(unit.type);
+		const style = attackStyle(unit.type);
+		if (style === "melee") {
+			const k = peakAt(phase, peak);
+			return new CFrame(0, 0, -ANIM.meleeLunge * k).mul(CFrame.Angles(-ANIM.meleeLean * k, 0, 0));
+		}
+		if (style === "arrow") {
+			// Натягивает лук, отклоняясь назад, и распрямляется после выстрела.
+			return CFrame.Angles(ANIM.archerLean * peakAt(phase, peak), 0, 0);
+		}
+		// Катапульта: отдача после броска.
+		const k = phase >= peak ? (1 - phase) / (1 - peak) : 0;
+		return new CFrame(0, 0, ANIM.siegeRecoil * k).mul(CFrame.Angles(ANIM.siegeLean * k, 0, 0));
+	}
+	if (anim === "build") {
+		return CFrame.Angles(-ANIM.buildLean * math.abs(math.sin(phase * TAU)), 0, 0);
+	}
+	return new CFrame(0, math.sin(phase * TAU) * ANIM.idleBob, 0);
+}
 
 interface PartSpec {
 	size: Vector3;
@@ -114,12 +170,24 @@ interface UnitVisual {
 	/** Для какой стороны сейчас покрашена модель: true — «свой». */
 	own: boolean | undefined;
 	yaw: number;
+	/** Где фигурка стояла в прошлом кадре — отсюда она падает при гибели. */
+	base: CFrame;
+}
+
+interface DyingVisual {
+	visual: UnitVisual;
+	base: CFrame;
+	startSec: number;
 }
 
 interface BuildingVisual {
 	kind: BuildingKind;
 	own: boolean;
 	parts: Part[];
+	centerX: number;
+	centerZ: number;
+	/** Доля высоты, выставленная деталям сейчас. */
+	heightShare: number;
 }
 
 export class EntityView {
@@ -132,6 +200,8 @@ export class EntityView {
 	private moveParts: BasePart[] = [];
 	private moveFrames: CFrame[] = [];
 	private releaseIds: number[] = [];
+	private dying: DyingVisual[] = [];
+	private deadIds = new Set<number>();
 
 	constructor(parent: Instance) {
 		this.unitsFolder = new Instance("Folder");
@@ -146,6 +216,8 @@ export class EntityView {
 	clear(): void {
 		for (const [, visual] of this.units) this.release(visual);
 		this.units.clear();
+		for (const item of this.dying) this.release(item.visual);
+		this.dying.clear();
 		for (const [, visual] of this.buildings) {
 			for (const part of visual.parts) part.Destroy();
 		}
@@ -177,7 +249,7 @@ export class EntityView {
 			offsets.push(new CFrame(spec.offset.mul(UNIT_SCALE)));
 			if (spec.color === undefined) teamParts.push(part);
 		}
-		return { unitType: unit.type, parts, offsets, teamParts, own: undefined, yaw: 0 };
+		return { unitType: unit.type, parts, offsets, teamParts, own: undefined, yaw: 0, base: PARKED };
 	}
 
 	private release(visual: UnitVisual): void {
@@ -195,6 +267,7 @@ export class EntityView {
 		const moveFrames = this.moveFrames;
 		moveParts.clear();
 		moveFrames.clear();
+		const playing = store.outcome === OUTCOME_CODE.playing;
 
 		for (const [id, unit] of store.units) {
 			let visual = this.units.get(id);
@@ -211,17 +284,35 @@ export class EntityView {
 
 			const dx = unit.x - unit.fromX;
 			const dy = unit.y - unit.fromY;
+			const anim = unitAnimOf(unit, playing);
 			// «Вперёд» у детали — −Z; y логики растёт в сторону +Z.
-			if (math.abs(dx) > TURN_THRESHOLD_PX || math.abs(dy) > TURN_THRESHOLD_PX) visual.yaw = math.atan2(-dx, -dy);
+			if (anim === "attack") {
+				// В бою юнит смотрит на цель, а не туда, куда его подвинуло.
+				const aimX = unit.aimX - unit.x;
+				const aimY = unit.aimY - unit.y;
+				if (math.abs(aimX) > TURN_THRESHOLD_PX || math.abs(aimY) > TURN_THRESHOLD_PX) {
+					visual.yaw = math.atan2(-aimX, -aimY);
+				}
+			} else if (isMoving(unit)) {
+				visual.yaw = math.atan2(-dx, -dy);
+			}
 			const alpha = interpolationAlpha(unit, nowSec);
 			const base = new CFrame(pxToStuds(unit.fromX + dx * alpha), 0, pxToStuds(unit.fromY + dy * alpha)).mul(
 				CFrame.Angles(0, visual.yaw, 0),
 			);
+			visual.base = base;
+			const posed = base.mul(unitPose(unit, anim, animPhase(anim, nowSec, id)));
 			for (let i = 0; i < visual.parts.size(); i++) {
 				moveParts.push(visual.parts[i]);
-				moveFrames.push(base.mul(visual.offsets[i]));
+				moveFrames.push(posed.mul(visual.offsets[i]));
 			}
 		}
+
+		// Погибшие на глазах падают и уходят в землю; ушедшие в туман исчезают сразу.
+		const deadIds = this.deadIds;
+		deadIds.clear();
+		for (const death of store.deaths) deadIds.add(death.id);
+		store.deaths.clear();
 
 		const releaseIds = this.releaseIds;
 		releaseIds.clear();
@@ -230,8 +321,31 @@ export class EntityView {
 		}
 		for (const id of releaseIds) {
 			const visual = this.units.get(id);
-			if (visual !== undefined) this.release(visual);
 			this.units.delete(id);
+			if (visual === undefined) continue;
+			if (deadIds.has(id) && this.dying.size() < ANIM.maxDying) {
+				this.dying.push({ visual, base: visual.base, startSec: nowSec });
+			} else {
+				this.release(visual);
+			}
+		}
+
+		for (let i = this.dying.size() - 1; i >= 0; i--) {
+			const item = this.dying[i];
+			const t = (nowSec - item.startSec) / ANIM.deathSec;
+			if (t >= 1) {
+				this.release(item.visual);
+				this.dying.unorderedRemove(i);
+				continue;
+			}
+			const fall = math.min(1, t / ANIM.deathFallShare);
+			const sink = math.max(0, (t - ANIM.deathSinkFrom) / (1 - ANIM.deathSinkFrom));
+			const height = unitHeight(item.visual.unitType);
+			const posed = item.base.mul(new CFrame(0, -sink * height, 0)).mul(CFrame.Angles(0, 0, (fall * math.pi) / 2));
+			for (let p = 0; p < item.visual.parts.size(); p++) {
+				moveParts.push(item.visual.parts[p]);
+				moveFrames.push(posed.mul(item.visual.offsets[p]));
+			}
 		}
 
 		if (moveParts.size() > 0) Workspace.BulkMoveTo(moveParts, moveFrames, Enum.BulkMoveMode.FireCFrameChanged);
@@ -276,11 +390,26 @@ export class EntityView {
 					),
 				);
 			}
-			visual = { kind: building.kind, own, parts };
+			visual = { kind: building.kind, own, parts, centerX, centerZ, heightShare: 1 };
 			this.buildings.set(building.id, visual);
 		}
-		// Стройка: полупрозрачный контур, плотнеет по мере прогресса.
-		const transparency = building.complete ? 0 : 0.7 - 0.5 * building.progress;
+		// Стройка: полупрозрачный контур растёт и плотнеет по мере прогресса.
+		const transparency = building.complete ? 0 : 0.5 - 0.4 * building.progress;
 		for (const part of visual.parts) part.Transparency = transparency;
+		const share = building.complete ? 1 : ANIM.buildMinHeight + (1 - ANIM.buildMinHeight) * building.progress;
+		if (share !== visual.heightShare) {
+			visual.heightShare = share;
+			const specs = BUILDING_SPECS[building.kind];
+			for (let i = 0; i < visual.parts.size(); i++) {
+				const spec = specs[i];
+				const part = visual.parts[i];
+				part.Size = new Vector3(spec.size.X, spec.size.Y * share, spec.size.Z);
+				part.Position = new Vector3(
+					visual.centerX + spec.offset.X,
+					spec.offset.Y * share,
+					visual.centerZ + spec.offset.Z,
+				);
+			}
+		}
 	}
 }

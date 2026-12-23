@@ -20,6 +20,8 @@ const RunService = game.GetService("RunService");
 
 const LOG = "[Osada]";
 const METRICS_INTERVAL_SEC = 10;
+/** Выстрелы башен едут только с первым пакетом снапшота. */
+const NO_TOWERS: number[] = [];
 /** Не чаще одного ready (новый матч или полный снапшот) в секунду на игрока. */
 const READY_COOLDOWN_SEC = 1;
 
@@ -181,7 +183,7 @@ function replicate(match: ServerMatch): void {
 	for (let index = 0; index < packets; index++) {
 		const first = index * NET.unitsPerPacket;
 		const count = math.min(NET.unitsPerPacket, total - first);
-		const packet = packUnitRows(core.seq, units.rows, first, count);
+		const packet = packUnitRows(core.seq, units.rows, first, count, index === 0 ? units.towers : NO_TOWERS);
 		remotes.snapshot.FireClient(match.player, packet);
 		const bytes = buffer.len(packet);
 		metrics.packets++;
