@@ -73,6 +73,10 @@ export interface Building {
   progressSec?: number;
   /** Очередь найма новых производственных зданий (у замка — world.queues). */
   queue?: ProductionQueue;
+  /** Только для рендера: башня недавно стреляла (сек до нуля) и по какой точке. */
+  shotTtl?: number;
+  shotX?: number;
+  shotY?: number;
 }
 
 export interface Vein {

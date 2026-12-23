@@ -62,9 +62,6 @@ export const RENDER = {
   constructionBarMaxWidthPx: 48,
   constructionBarWidthRatio: 0.75,
   constructionBarInsetPx: 4,
-  attackLineWidthPx: 1.5,
-  attackLineAlpha: 0.75,
-  deathFadeAlpha: 0.55,
   /** Цвета тумана войны (RGBA, спека §9): неизвестно — чёрно, разведано — серо-синий. */
   fogUnknownRgb: [6, 8, 12] as const,
   fogUnknownAlpha: 255,
@@ -86,7 +83,6 @@ export const COLORS = {
     player: '#3b82f6',
     ai: '#ef4444',
   },
-  attackFlash: '#fff3c4',
   hpBar: {
     background: 'rgba(0, 0, 0, 0.65)',
     high: '#22c55e',
@@ -261,6 +257,83 @@ export const TERRAIN_ART = {
   veinGoldDark: '#b7791a',
   veinRock: '#7c7770',
   veinRockDark: '#57534e',
+} as const;
+
+/**
+ * Снаряды, частицы и «живой мир» (этап 10.4): только визуал, урон по-прежнему мгновенный.
+ * Размеры — px мира, времена — секунды симуляции (на паузе эффекты замирают).
+ */
+export const FX = {
+  /** Размеры пулов: при переполнении новые эффекты просто не появляются. */
+  maxProjectiles: 96,
+  maxParticles: 384,
+  /** Больший разрыв времени между кадрами считается скачком: эффекты не догоняются. */
+  maxFrameGapSec: 0.25,
+  /** Фаза цикла анимации атаки, в которую вылетает снаряд / приходится удар. */
+  releasePhase: { archer: 0.7, siege: 0.55, melee: 0.5 },
+  arrowFlightSec: 0.22,
+  arrowArcPx: 10,
+  arrowLengthPx: 11,
+  arrowWidthPx: 1.6,
+  /** Высота над землёй, с которой летит стрела лучника и куда она попадает. */
+  arrowFromPx: 15,
+  arrowToPx: 9,
+  towerShotEverySec: 0.45,
+  /** Откуда стреляет башня: высота над верхом её клетки. */
+  towerMuzzlePx: 14,
+  stoneFlightSec: 0.5,
+  stoneArcPx: 46,
+  stoneRadiusPx: 3.6,
+  stoneFromPx: 22,
+  /** Ближний удар рисуется не дальше этого расстояния от бьющего (цель-здание велика). */
+  meleeReachPx: 20,
+  sparkCount: 4,
+  sparkSpeedPx: 70,
+  sparkLifeSec: 0.22,
+  sparkSizePx: 2,
+  impactDustCount: 5,
+  impactDebrisCount: 4,
+  dustSpeedPx: 22,
+  dustLifeSec: 0.55,
+  dustSizePx: 4,
+  debrisSpeedPx: 85,
+  debrisLifeSec: 0.6,
+  debrisSizePx: 2.6,
+  gravityPx: 260,
+  hoofDustEverySec: 0.24,
+  hoofDustSizePx: 3,
+  /** Разрушение постройки: частиц на клетку контура. */
+  collapseDebrisPerTile: 5,
+  collapseSmokePerTile: 3,
+  collapseSmokeLifeSec: 1.1,
+  collapseSmokeSizePx: 9,
+  collapseSmokeRisePx: 26,
+  /** Флаги: частота и размах волны полотнища. */
+  flagWaveHz: 1.1,
+  flagWavePx: 1.7,
+  flagLengthPx: 10,
+  flagHeightPx: 6.6,
+  /** Дым из трубы мастерской. */
+  chimneyPuffs: 3,
+  chimneyCycleSec: 2.6,
+  chimneyRisePx: 20,
+  chimneyRadiusPx: 3.4,
+  chimneySwayPx: 3,
+  /** Блеск золота в вагонетке шахты. */
+  mineSparkleHz: 0.7,
+  mineSparklePx: 3.2,
+  colors: {
+    arrow: '#5b3a1e',
+    arrowHead: '#d9dee6',
+    stone: '#8a8780',
+    stoneShadow: 'rgba(0, 0, 0, 0.28)',
+    spark: '#ffe9a3',
+    dust: '#cdbb93',
+    debrisStone: '#8f8b84',
+    debrisWood: '#7a5230',
+    smoke: '#5a5550',
+    chimney: '#e9e4da',
+  },
 } as const;
 
 // Террейн: значения пишутся в массив карты.

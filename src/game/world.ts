@@ -278,6 +278,11 @@ export function updateWorld(world: World, dt: number): void {
   for (const unit of world.units) {
     unit.attackFlashTtl = Math.max(0, unit.attackFlashTtl - dt);
   }
+  for (const building of world.buildings) {
+    if (building.shotTtl !== undefined && building.shotTtl > 0) {
+      building.shotTtl = Math.max(0, building.shotTtl - dt);
+    }
+  }
   emitAlertIfThreatened(world);
   world.timeSec += dt;
 }

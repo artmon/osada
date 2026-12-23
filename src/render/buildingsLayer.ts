@@ -1,12 +1,20 @@
 import type { Camera } from '../camera/camera';
-import { BUILDINGS, COLORS, RENDER, SPRITES, WORLD } from '../game/constants';
+import { BUILDINGS, COLORS, FX, RENDER, SPRITES, WORLD } from '../game/constants';
 import { canPlaceBuilding } from '../game/construction';
 import { isBuildingVisibleTo, type FogGrid } from '../game/fog';
 import type { BuildableBuildingKind, Building } from '../game/types';
 import type { World } from '../game/world';
 import type { DepthOccluders } from './depth';
 import { BuildingAtlas } from './sprites/buildingAtlas';
-import { BUILDING_RISE, drawBuildingCracks } from './sprites/buildingSprites';
+import {
+  BUILDING_FLAG,
+  BUILDING_RISE,
+  MINE_GOLD,
+  WORKSHOP_CHIMNEY,
+  drawBuildingCracks,
+  drawBuildingFlag,
+} from './sprites/buildingSprites';
+import { P, sparkle, teamPalette } from './sprites/primitives';
 import { buildingDamageLevel, constructionReveal, cyclePhase } from './sprites/buildingState';
 import { atlasScaleFor, sortIndicesByKey } from './sprites/unitAnimation';
 
@@ -27,6 +35,10 @@ export interface PlacementPreview {
  */
 export class BuildingsLayer implements DepthOccluders {
   private readonly atlas = new BuildingAtlas();
+  private readonly palettes = {
+    player: teamPalette(COLORS.teams.player),
+    ai: teamPalette(COLORS.teams.ai),
+  };
   private order = new Int32Array(128);
   private sortKeys = new Float64Array(128);
   private count = 0;
@@ -113,14 +125,55 @@ export class BuildingsLayer implements DepthOccluders {
 
     this.atlas.drawBuilding(ctx, this.atlasScale, building.kind, building.owner, left, top, zoom);
     const damage = buildingDamageLevel(building.hp, building.maxHp);
+    const alive = BUILDING_FLAG[building.kind] !== null || building.kind === 'workshop';
+    if (alive || damage > 0) {
+      ctx.save();
+      ctx.translate(left, top);
+      ctx.scale(zoom, zoom);
+      if (alive) this.drawLife(ctx, building);
+      if (damage > 0) drawBuildingCracks(ctx, building.kind, damage);
+      ctx.restore();
+    }
     if (damage === 0) return;
-    ctx.save();
-    ctx.translate(left, top);
-    ctx.scale(zoom, zoom);
-    drawBuildingCracks(ctx, building.kind, damage);
-    ctx.restore();
     if (damage >= 2) this.drawFire(ctx, building, left, top, width, height, zoom);
     this.drawSmoke(ctx, building, left, top, width, zoom);
+  }
+
+  /**
+   * «Живой мир» (спека §4.5): флаг на ветру, дым из трубы мастерской, блеск золота в шахте.
+   * Рисуется в координатах спрайта; фазы — от времени симуляции (на паузе замирают).
+   */
+  private drawLife(ctx: CanvasRenderingContext2D, building: Building): void {
+    const kind = building.kind;
+    const seed = building.id * 0.137;
+    if (BUILDING_FLAG[kind] !== null) {
+      drawBuildingFlag(ctx, kind, this.palettes[building.owner], (this.timeSec * FX.flagWaveHz + seed) * TAU);
+    }
+    if (kind === 'workshop') {
+      ctx.fillStyle = FX.colors.chimney;
+      for (let i = 0; i < FX.chimneyPuffs; i++) {
+        const phase = cyclePhase(this.timeSec, FX.chimneyCycleSec, i / FX.chimneyPuffs + seed);
+        ctx.globalAlpha = (1 - phase) * 0.7;
+        ctx.beginPath();
+        ctx.arc(
+          WORKSHOP_CHIMNEY.x + Math.sin(phase * TAU + i * 1.7) * FX.chimneySwayPx * phase,
+          WORKSHOP_CHIMNEY.y - phase * FX.chimneyRisePx,
+          (0.5 + phase * 0.8) * FX.chimneyRadiusPx,
+          0,
+          TAU,
+        );
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+    } else if (kind === 'mine') {
+      const glow = Math.sin(cyclePhase(this.timeSec, 1 / FX.mineSparkleHz, seed) * TAU);
+      if (glow > 0.05) {
+        ctx.globalAlpha = glow;
+        ctx.fillStyle = P.cloth;
+        sparkle(ctx, MINE_GOLD.x, MINE_GOLD.y, FX.mineSparklePx * glow);
+        ctx.globalAlpha = 1;
+      }
+    }
   }
 
   /** Клубы дыма над повреждённым зданием: фаза — от времени симуляции (на паузе замирают). */
@@ -259,6 +312,13 @@ export class BuildingsLayer implements DepthOccluders {
     ctx.fillRect(sx, sy, sw, sh);
     ctx.globalAlpha = SPRITES.placementGhostAlpha;
     this.atlas.drawBuilding(ctx, atlasScaleFor(zoom, pixelRatio), placement.kind, 'player', sx, sy, zoom);
+    if (BUILDING_FLAG[placement.kind] !== null) {
+      ctx.save();
+      ctx.translate(sx, sy);
+      ctx.scale(zoom, zoom);
+      drawBuildingFlag(ctx, placement.kind, this.palettes.player, 0);
+      ctx.restore();
+    }
     ctx.globalAlpha = 1;
     ctx.lineWidth = 2;
     ctx.strokeStyle = valid ? RENDER.placementValidStroke : RENDER.placementInvalidStroke;

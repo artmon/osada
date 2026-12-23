@@ -1,10 +1,8 @@
 import type { Camera } from '../camera/camera';
-import { COLORS, COMBAT, RENDER, TERRAIN_ART, WORLD } from '../game/constants';
+import { COLORS, RENDER, TERRAIN_ART, WORLD } from '../game/constants';
 import {
   FOG_STATE,
   fogStateAt,
-  isCellVisible,
-  isUnitVisibleTo,
   type FogGrid,
 } from '../game/fog';
 import type { HudLayout } from '../game/hud';
@@ -13,6 +11,7 @@ import type { ScreenRect, Vein } from '../game/types';
 import type { World } from '../game/world';
 import { BuildingsLayer, type PlacementPreview } from './buildingsLayer';
 import { FogLayer } from './fogLayer';
+import { FxLayer } from './fxLayer';
 import { HudLayer } from './hud';
 import { MapLayer } from './mapLayer';
 import { MinimapLayer } from './minimapLayer';
@@ -33,6 +32,7 @@ export class Renderer {
   private readonly minimapLayer: MinimapLayer;
   private readonly unitsLayer = new UnitsLayer();
   private readonly buildingsLayer = new BuildingsLayer();
+  private readonly fxLayer = new FxLayer();
   private readonly hudLayer = new HudLayer();
 
   constructor(map: GameMap) {
@@ -67,13 +67,13 @@ export class Renderer {
     for (const vein of world.veins) {
       this.drawVein(ctx, camera, vein, world.timeSec, visible, zoom, fog);
     }
-    this.drawDeathFades(ctx, camera, world, visible, fog);
-    this.drawAttackLines(ctx, camera, world, visible, fog);
     // Плотность пикселей канвы (DPR) — для выбора ступени атласа спрайтов.
     const pixelRatio = viewportWidth > 0 ? ctx.canvas.width / viewportWidth : 1;
     // Постройки и юниты рисуются вперемешку по глубине: кто ниже на экране — тот поверх.
     this.buildingsLayer.prepare(camera, world, fog, pixelRatio, selectedBuildingId);
     this.unitsLayer.draw(ctx, camera, world, selectedIds, fog, pixelRatio, this.buildingsLayer);
+    // Снаряды и частицы — поверх фигурок и построек, под полосами здоровья и туманом.
+    this.fxLayer.draw(ctx, camera, world, fog, paused);
     this.buildingsLayer.drawBars(ctx);
     this.fogLayer.draw(ctx, camera, fog);
 
@@ -106,78 +106,6 @@ export class Renderer {
       paused,
       muted,
     );
-  }
-
-  private drawDeathFades(
-    ctx: CanvasRenderingContext2D,
-    camera: Camera,
-    world: World,
-    visible: { x: number; y: number; width: number; height: number },
-    fog: FogGrid,
-  ): void {
-    if (world.fades.length === 0) return;
-    const zoom = camera.currentZoom;
-    for (const fade of world.fades) {
-      // Гибель юнитов рисует UnitsLayer (падение фигурки); здесь — только постройки.
-      if (fade.unitType !== undefined) continue;
-      if (
-        fade.owner !== fog.owner &&
-        !isCellVisible(fog, Math.floor(fade.x / TILE), Math.floor(fade.y / TILE))
-      ) {
-        continue;
-      }
-      if (
-        fade.x + fade.radius < visible.x ||
-        fade.x - fade.radius > visible.x + visible.width ||
-        fade.y + fade.radius < visible.y ||
-        fade.y - fade.radius > visible.y + visible.height
-      ) {
-        continue;
-      }
-      const alpha = Math.max(0, Math.min(1, fade.ttl / RENDER.deathFadeSec));
-      if (alpha <= 0) continue;
-      ctx.globalAlpha = alpha * RENDER.deathFadeAlpha;
-      ctx.fillStyle = COLORS.teams[fade.owner];
-      ctx.beginPath();
-      ctx.arc(camera.screenX(fade.x), camera.screenY(fade.y), fade.radius * zoom, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    ctx.globalAlpha = 1;
-  }
-
-  private drawAttackLines(
-    ctx: CanvasRenderingContext2D,
-    camera: Camera,
-    world: World,
-    visible: { x: number; y: number; width: number; height: number },
-    fog: FogGrid,
-  ): void {
-    const zoom = camera.currentZoom;
-    for (const unit of world.units) {
-      if (unit.attackFlashTtl <= 0) continue;
-      if (!isUnitVisibleTo(fog, unit)) continue;
-      const x = unit.x;
-      const y = unit.y;
-      const tx = unit.attackFlashX;
-      const ty = unit.attackFlashY;
-      if (
-        Math.max(x, tx) < visible.x ||
-        Math.min(x, tx) > visible.x + visible.width ||
-        Math.max(y, ty) < visible.y ||
-        Math.min(y, ty) > visible.y + visible.height
-      ) {
-        continue;
-      }
-      ctx.globalAlpha =
-        Math.min(1, unit.attackFlashTtl / COMBAT.attackFlashSec) * RENDER.attackLineAlpha;
-      ctx.strokeStyle = COLORS.attackFlash;
-      ctx.lineWidth = RENDER.attackLineWidthPx * zoom;
-      ctx.beginPath();
-      ctx.moveTo(camera.screenX(x), camera.screenY(y));
-      ctx.lineTo(camera.screenX(tx), camera.screenY(ty));
-      ctx.stroke();
-    }
-    ctx.globalAlpha = 1;
   }
 
   private drawVein(

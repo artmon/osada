@@ -6,6 +6,7 @@ import {
   buildingDesignHeight,
   buildingDesignWidth,
   drawBuildingCracks,
+  drawBuildingFlag,
   drawBuildingSprite,
   drawScaffoldSprite,
 } from '../render/sprites/buildingSprites';
@@ -87,6 +88,7 @@ function start(): void {
         ctx.restore();
       } else {
         drawBuildingSprite(ctx, kind, palette);
+        drawBuildingFlag(ctx, kind, palette, 0);
         if (r === 3) drawBuildingCracks(ctx, kind, 2);
       }
       ctx.restore();

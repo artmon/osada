@@ -1,5 +1,5 @@
 import { TERRAIN_ART } from '../../game/constants';
-import { P, TAU, beginSprite, oval, poly } from './primitives';
+import { P, TAU, beginSprite, oval, poly, sparkle } from './primitives';
 
 const S = TERRAIN_ART.veinSizePx;
 /** Контуры камней и самородков в px мира — константы модуля, чтобы не создавать массивы в кадре. */
@@ -67,13 +67,7 @@ export function drawVeinSprite(
     const y = first ? -s * 0.4 : -s * 0.02;
     ctx.globalAlpha = glow;
     ctx.fillStyle = P.cloth;
-    ctx.beginPath();
-    ctx.moveTo(x, y - r);
-    ctx.quadraticCurveTo(x, y, x + r, y);
-    ctx.quadraticCurveTo(x, y, x, y + r);
-    ctx.quadraticCurveTo(x, y, x - r, y);
-    ctx.quadraticCurveTo(x, y, x, y - r);
-    ctx.fill();
+    sparkle(ctx, x, y, r);
   }
   ctx.restore();
 }

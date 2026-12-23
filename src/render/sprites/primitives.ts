@@ -42,6 +42,17 @@ export function teamPalette(mainHex: string): TeamPalette {
   };
 }
 
+/** Блик-звёздочка радиуса `r` с центром (x, y); цвет и прозрачность задаёт вызывающий. */
+export function sparkle(ctx: CanvasRenderingContext2D, x: number, y: number, r: number): void {
+  ctx.beginPath();
+  ctx.moveTo(x, y - r);
+  ctx.quadraticCurveTo(x, y, x + r, y);
+  ctx.quadraticCurveTo(x, y, x, y + r);
+  ctx.quadraticCurveTo(x, y, x - r, y);
+  ctx.quadraticCurveTo(x, y, x, y - r);
+  ctx.fill();
+}
+
 /** Задаёт обводку спрайта; вызывается точкой входа перед рисованием. */
 export function beginSprite(ctx: CanvasRenderingContext2D): void {
   ctx.lineJoin = 'round';

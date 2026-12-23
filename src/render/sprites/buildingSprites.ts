@@ -1,4 +1,4 @@
-import { BUILDINGS, SPRITES } from '../../game/constants';
+import { BUILDINGS, FX, SPRITES } from '../../game/constants';
 import type { BuildingKind } from '../../game/types';
 import { P, TAU, beginSprite, box, circle, dot, limb, oval, paint, poly, type TeamPalette } from './primitives';
 
@@ -118,9 +118,58 @@ function roof(ctx: CanvasRenderingContext2D, points: readonly number[], team: Te
   ctx.restore();
 }
 
-function flag(ctx: CanvasRenderingContext2D, x: number, baseY: number, height: number, team: TeamPalette): void {
+/** Древко флага. Полотнище в атлас не печётся: его рисует `drawBuildingFlag` каждый кадр. */
+function flag(ctx: CanvasRenderingContext2D, x: number, baseY: number, height: number): void {
   limb(ctx, x, baseY, x, baseY - height, 1.2, P.woodDark);
-  poly(ctx, [x, baseY - height, x + 10, baseY - height + 3.2, x, baseY - height + 6.6], team.light);
+}
+
+const CASTLE_SQUASH = (4 * T + CASTLE_BODY_RISE) / (4 * T + CASTLE_DRAWN_RISE);
+
+/**
+ * Верх древка флага в координатах спрайта (дизайн-px от левого верхнего угла контура)
+ * или null, если у постройки флага нет. У замка учтено вертикальное сжатие рисунка.
+ */
+export const BUILDING_FLAG: Record<BuildingKind, { readonly x: number; readonly y: number } | null> = {
+  castle: { x: 64, y: 4 * T - (4 * T + 54) * CASTLE_SQUASH },
+  tower: { x: 16, y: -38 },
+  wall: null,
+  barracks: { x: 2 * T - 7, y: -31 },
+  stable: null,
+  workshop: null,
+  mine: { x: 12.4, y: -12.6 },
+};
+
+/** Жерло трубы мастерской и золото в вагонетке шахты — точки живых эффектов (дизайн-px). */
+export const WORKSHOP_CHIMNEY = { x: 50, y: -28 } as const;
+export const MINE_GOLD = { x: 17, y: 20 } as const;
+
+/**
+ * Полотнище флага, колышущееся на ветру: `wave` — фаза волны в радианах.
+ * Начало координат — как у спрайта постройки.
+ */
+export function drawBuildingFlag(
+  ctx: CanvasRenderingContext2D,
+  kind: BuildingKind,
+  team: TeamPalette,
+  wave: number,
+): void {
+  const anchor = BUILDING_FLAG[kind];
+  if (!anchor) return;
+  const length = FX.flagLengthPx;
+  const height = FX.flagHeightPx;
+  const amp = FX.flagWavePx;
+  const x = anchor.x;
+  const y = anchor.y;
+  // Волна нарастает от древка к свободному краю.
+  const mid = Math.sin(wave) * amp * 0.5;
+  const tip = Math.sin(wave - 1.1) * amp;
+  beginSprite(ctx);
+  ctx.beginPath();
+  ctx.moveTo(x, y);
+  ctx.quadraticCurveTo(x + length * 0.5, y + mid, x + length, y + height * 0.5 + tip);
+  ctx.quadraticCurveTo(x + length * 0.5, y + height * 0.75 + mid, x, y + height);
+  ctx.closePath();
+  paint(ctx, team.light);
 }
 
 function archDoor(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, fill: string): void {
@@ -173,7 +222,7 @@ function drawTower(ctx: CanvasRenderingContext2D, team: TeamPalette): void {
   box(ctx, 2.4, -10, 27.2, 9.4, 1.4, P.stoneLight);
   merlons(ctx, 2.4, -10, 27.2, 4, 5, P.stoneLight);
   roof(ctx, [6.4, -13.6, 16, -30, 25.6, -13.6], team, 16);
-  flag(ctx, 16, -29, 9, team);
+  flag(ctx, 16, -29, 9);
 }
 
 function drawCastle(ctx: CanvasRenderingContext2D, team: TeamPalette): void {
@@ -201,7 +250,7 @@ function drawCastle(ctx: CanvasRenderingContext2D, team: TeamPalette): void {
   box(ctx, 36, -16, 56, 9, 1.4, P.stoneLight);
   merlons(ctx, 36, -16, 56, 6, 6, P.stoneLight);
   roof(ctx, [42, -20, 64, -44, 86, -20], team, 64);
-  flag(ctx, 64, -42, 12, team);
+  flag(ctx, 64, -42, 12);
   box(ctx, 51, 8, 5, 12, 2, P.opening);
   box(ctx, 72, 8, 5, 12, 2, P.opening);
   box(ctx, 61.5, 28, 5, 12, 2, P.opening);
@@ -259,7 +308,7 @@ function drawBarracks(ctx: CanvasRenderingContext2D, team: TeamPalette): void {
     circle(ctx, sx, 38, 3.4, team.light);
     dot(ctx, sx, 38, 1.2, P.steel);
   }
-  flag(ctx, w - 7, -18, 13, team);
+  flag(ctx, w - 7, -18, 13);
 }
 
 function drawStable(ctx: CanvasRenderingContext2D, team: TeamPalette): void {
@@ -325,7 +374,7 @@ function drawWorkshop(ctx: CanvasRenderingContext2D, team: TeamPalette): void {
   dot(ctx, 51, 54, 1.3, P.steelDark);
 }
 
-function drawMine(ctx: CanvasRenderingContext2D, team: TeamPalette): void {
+function drawMine(ctx: CanvasRenderingContext2D): void {
   // Скальный холм с входом в штольню.
   poly(ctx, [0.8, T - 1, 3, 9, 10, -4, 19, -10, 27, -2, T - 0.8, 12, T - 0.8, T - 1], P.rock);
   poly(ctx, [19, -10, 27, -2, T - 0.8, 12, T - 0.8, T - 1, 23, T - 1, 24, 8], P.rockDark);
@@ -342,7 +391,7 @@ function drawMine(ctx: CanvasRenderingContext2D, team: TeamPalette): void {
   dot(ctx, 19, 29.4, 1.6, P.boot);
   dot(ctx, 5, 4.6, 1.3, P.gold);
   dot(ctx, 27.4, 17, 1.2, P.gold);
-  flag(ctx, 12.4, -3.6, 9, team);
+  flag(ctx, 12.4, -3.6, 9);
 }
 
 /**
@@ -372,7 +421,7 @@ export function drawBuildingSprite(ctx: CanvasRenderingContext2D, kind: Building
       drawWorkshop(ctx, team);
       break;
     case 'mine':
-      drawMine(ctx, team);
+      drawMine(ctx);
       break;
   }
   ctx.restore();

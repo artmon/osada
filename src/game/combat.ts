@@ -396,6 +396,9 @@ function updateTowers(world: World, dt: number): void {
     }
     if (best) {
       best.hp -= dps * dt;
+      building.shotTtl = COMBAT.attackFlashSec;
+      building.shotX = best.x;
+      building.shotY = best.y;
       world.events.push({ type: 'towerShot', owner: building.owner });
     }
   }
