@@ -12,7 +12,7 @@
     "isolatedModules": true,
     "verbatimModuleSyntax": true,
     "skipLibCheck": true,
-    "paths": { "platform": ["./src/platform/web.ts"] },
+    "paths": { "platform": ["./src/platform/web.ts"], "game/*": ["./src/game/*"] },
     "noEmit": true
   },
   "include": ["src", "tests"]

@@ -12,6 +12,8 @@ export default defineConfig(({ command, isPreview }) => ({
     // Платформенный слой логики: у веба и Roblox свои реализации (см. src/platform/web.ts).
     alias: {
       platform: fileURLToPath(new URL('./src/platform/web.ts', import.meta.url)),
+      // Чистые модули Roblox-слоя (roblox/src/shared) импортируют логику как 'game/...'.
+      game: fileURLToPath(new URL('./src/game', import.meta.url)),
     },
   },
   plugins: [

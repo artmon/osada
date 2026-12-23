@@ -15,6 +15,7 @@
     ],
     "outDir": "out",
     "baseUrl": "src",
+    "paths": { "game/*": ["../../src/game/*"] },
     "incremental": true,
     "tsBuildInfoFile": "out/tsconfig.tsbuildinfo",
     "rootDirs": [

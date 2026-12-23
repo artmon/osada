@@ -1,0 +1,241 @@
+// Состояние мира на клиенте: что прислал сервер, без 3D (спека §5.3, §6.1).
+// Чистый модуль: порядок и потери пакетов проверяются в vitest.
+
+import { len, max, min } from 'platform';
+import { BUILDINGS, UNITS, WORLD } from 'game/constants';
+import type { FogSource } from 'game/fog';
+import type { GameMap } from 'game/map';
+import type { BuildingKind, PlayerId, UnitType } from 'game/types';
+import {
+  buildingKindOfCode,
+  dequantizePos,
+  flagsAttacking,
+  flagsOwnerCode,
+  flagsUnitTypeCode,
+  NET,
+  OUTCOME_CODE,
+  ownerOfCode,
+  unitTypeOfCode,
+} from './protocol';
+
+export interface ClientUnit {
+  id: number;
+  owner: PlayerId;
+  /** Имя поля как у Unit в логике — объект подходит туману (FogSource). */
+  type: UnitType;
+  /** Последняя известная позиция (пиксели мира) — цель интерполяции. */
+  x: number;
+  y: number;
+  /** Откуда ведётся интерполяция и когда она началась (время клиента, сек). */
+  fromX: number;
+  fromY: number;
+  movedAtSec: number;
+  hp: number;
+  maxHp: number;
+  attacking: boolean;
+  /** Номер снапшота, из которого взято состояние: более старые пакеты игнорируются. */
+  seq: number;
+  seenAtSec: number;
+}
+
+export interface ClientBuilding {
+  id: number;
+  owner: PlayerId;
+  kind: BuildingKind;
+  col: number;
+  row: number;
+  cols: number;
+  rows: number;
+  hp: number;
+  maxHp: number;
+  complete: boolean;
+  /** Прогресс стройки 0..1. */
+  progress: number;
+}
+
+export interface ClientStore {
+  owner: PlayerId;
+  units: Map<number, ClientUnit>;
+  buildings: Map<number, ClientBuilding>;
+  /** id → seq сообщения об исчезновении: запоздавший пакет не воскресит юнита. */
+  goneSeq: Map<number, number>;
+  /** Очереди для отрисовки: какие постройки пересоздать/обновить и какие убрать. */
+  changedBuildings: number[];
+  removedBuildings: number[];
+  gold: number;
+  incomePerSec: number;
+  outcome: number;
+  lastSeq: number;
+}
+
+export function createClientStore(owner: PlayerId): ClientStore {
+  return {
+    owner,
+    units: new Map<number, ClientUnit>(),
+    buildings: new Map<number, ClientBuilding>(),
+    goneSeq: new Map<number, number>(),
+    changedBuildings: [],
+    removedBuildings: [],
+    gold: 0,
+    incomePerSec: 0,
+    outcome: OUTCOME_CODE.playing,
+    lastSeq: 0,
+  };
+}
+
+/** Доля пути интерполяции 0..1 для юнита в момент `nowSec`. */
+export function interpolationAlpha(unit: ClientUnit, nowSec: number): number {
+  return max(0, min(1, (nowSec - unit.movedAtSec) / NET.interpolationSec));
+}
+
+/** Применить пакет снапшота (плоские строки по NET.unitRowSize). Возвращает число принятых строк. */
+export function applySnapshotRows(store: ClientStore, seq: number, rows: number[], nowSec: number): number {
+  let applied = 0;
+  const total = len(rows);
+  for (let i = 0; i + NET.unitRowSize <= total; i += NET.unitRowSize) {
+    const id = rows[i];
+    const goneAt = store.goneSeq.get(id);
+    if (goneAt !== undefined && goneAt >= seq) continue;
+    const flags = rows[i + 4];
+    const unitType = unitTypeOfCode(flagsUnitTypeCode(flags));
+    if (unitType === undefined) continue;
+    const x = dequantizePos(rows[i + 1]);
+    const y = dequantizePos(rows[i + 2]);
+    const maxHp = UNITS[unitType].hp;
+    const hp = (rows[i + 3] / 255) * maxHp;
+    const attacking = flagsAttacking(flags);
+
+    const known = store.units.get(id);
+    if (known === undefined) {
+      store.units.set(id, {
+        id,
+        owner: ownerOfCode(flagsOwnerCode(flags)),
+        type: unitType,
+        x,
+        y,
+        fromX: x,
+        fromY: y,
+        movedAtSec: nowSec,
+        hp,
+        maxHp,
+        attacking,
+        seq,
+        seenAtSec: nowSec,
+      });
+      applied++;
+      continue;
+    }
+    if (seq < known.seq) continue;
+    if (seq > known.seq) {
+      // Интерполяция продолжается с того места, где юнит нарисован сейчас.
+      const alpha = interpolationAlpha(known, nowSec);
+      known.fromX = known.fromX + (known.x - known.fromX) * alpha;
+      known.fromY = known.fromY + (known.y - known.fromY) * alpha;
+      known.movedAtSec = nowSec;
+    }
+    known.x = x;
+    known.y = y;
+    known.hp = hp;
+    known.attacking = attacking;
+    known.seq = seq;
+    known.seenAtSec = nowSec;
+    applied++;
+  }
+  return applied;
+}
+
+/** Применить надёжное сообщение состояния. */
+export function applyState(
+  store: ClientStore,
+  seq: number,
+  upserts: number[],
+  removes: number[],
+  gone: number[],
+  gold: number,
+  incomePerSec: number,
+  outcome: number,
+): void {
+  store.lastSeq = max(store.lastSeq, seq);
+  store.gold = gold;
+  store.incomePerSec = incomePerSec;
+  store.outcome = outcome;
+
+  for (let i = 0; i + NET.buildingRowSize <= len(upserts); i += NET.buildingRowSize) {
+    const kind = buildingKindOfCode(upserts[i + 2]);
+    if (kind === undefined) continue;
+    const stats = BUILDINGS[kind];
+    const id = upserts[i];
+    store.buildings.set(id, {
+      id,
+      owner: ownerOfCode(upserts[i + 1]),
+      kind,
+      col: upserts[i + 3],
+      row: upserts[i + 4],
+      cols: stats.cols,
+      rows: stats.rows,
+      hp: (upserts[i + 5] / 255) * stats.hp,
+      maxHp: stats.hp,
+      complete: upserts[i + 6] === 1,
+      progress: upserts[i + 7] / 20,
+    });
+    store.changedBuildings.push(id);
+  }
+
+  for (const id of removes) {
+    if (store.buildings.delete(id)) store.removedBuildings.push(id);
+  }
+
+  for (let i = 0; i + 2 <= len(gone); i += 2) {
+    const id = gone[i];
+    store.goneSeq.set(id, seq);
+    // Снапшот новее этого сообщения уже показал юнита снова — не убираем его.
+    const known = store.units.get(id);
+    if (known !== undefined && known.seq > seq) continue;
+    store.units.delete(id);
+  }
+
+  // Записи об исчезновении нужны только против запоздавших пакетов — старые чистим.
+  const expired: number[] = [];
+  for (const [id, goneAt] of store.goneSeq) {
+    if (seq - goneAt > 50) expired.push(id);
+  }
+  for (const id of expired) store.goneSeq.delete(id);
+}
+
+/** Убрать юнитов, которых давно нет в снапшотах. Возвращает число убранных. */
+export function dropStaleUnits(store: ClientStore, nowSec: number): number {
+  const stale: number[] = [];
+  for (const [id, unit] of store.units) {
+    if (nowSec - unit.seenAtSec > NET.staleUnitSec) stale.push(id);
+  }
+  for (const id of stale) store.units.delete(id);
+  return len(stale);
+}
+
+/**
+ * Источник для тумана клиента (тот же recomputeFog, что на сервере): свои юниты и известные
+ * постройки. Чужая постройка, о которой клиент ещё не знает, обзор у него не блокирует —
+ * расхождение с сервером только в картинке и исчезает, как только постройка увидена.
+ */
+export function buildFogSource(store: ClientStore, map: GameMap): FogSource {
+  const units: ClientUnit[] = [];
+  for (const [, unit] of store.units) {
+    if (unit.owner === store.owner) units.push(unit);
+  }
+  const buildings: ClientBuilding[] = [];
+  const blockedTiles = new Set<number>();
+  for (const [, building] of store.buildings) {
+    buildings.push(building);
+    for (let row = building.row; row < building.row + building.rows; row++) {
+      for (let col = building.col; col < building.col + building.cols; col++) {
+        blockedTiles.add(row * map.cols + col);
+      }
+    }
+  }
+  return { map, units, buildings, blockedTiles };
+}
+
+/** Центр клетки в пикселях мира — для расстановки построек и местности. */
+export function tileCenterPx(index: number): number {
+  return (index + 0.5) * WORLD.tileSize;
+}

@@ -2,7 +2,6 @@ import { abs, ceil, fillAll, filled, floor, max, min } from 'platform';
 import { BUILDINGS, FOG, TERRAIN, UNITS, WORLD } from './constants';
 import { inBounds, terrainAt, tileIndex, type GameMap } from './map';
 import type { Building, PlayerId, Unit } from './types';
-import type { World } from './world';
 
 const TILE = WORLD.tileSize;
 
@@ -12,6 +11,18 @@ export const FOG_STATE = {
   Explored: 1,
   Visible: 2,
 } as const;
+
+/**
+ * Что нужно туману от мира. `World` подходит целиком; клиент Roblox-версии собирает
+ * такой же объект из реплицированных сущностей и считает туман той же функцией.
+ */
+export interface FogSource {
+  map: GameMap;
+  units: ReadonlyArray<Pick<Unit, 'owner' | 'type' | 'x' | 'y' | 'hp'>>;
+  buildings: ReadonlyArray<Pick<Building, 'owner' | 'kind' | 'col' | 'row' | 'cols' | 'rows' | 'hp' | 'complete'>>;
+  /** Клетки живых построек — блокируют обзор. */
+  blockedTiles: ReadonlySet<number>;
+}
 
 export type FogState = (typeof FOG_STATE)[keyof typeof FOG_STATE];
 
@@ -80,7 +91,7 @@ export function isBuildingVisibleTo(grid: FogGrid, building: Building): boolean 
 }
 
 /** Блокирует ли клетка обзор: лес и живые постройки (стены/замок/башни); вода — нет. */
-function blocksSight(world: World, col: number, row: number, ignored: ReadonlySet<number> | undefined): boolean {
+function blocksSight(world: FogSource, col: number, row: number, ignored: ReadonlySet<number> | undefined): boolean {
   const idx = tileIndex(world.map, col, row);
   if (ignored && ignored.has(idx)) return false;
   if (terrainAt(world.map, col, row) === TERRAIN.FOREST) return true;
@@ -92,7 +103,7 @@ function blocksSight(world: World, col: number, row: number, ignored: ReadonlySe
  * блокировать обзор. Сама цель видима, даже если это лес или стена.
  */
 function lineOfSight(
-  world: World,
+  world: FogSource,
   c0: number,
   r0: number,
   c1: number,
@@ -124,7 +135,7 @@ function lineOfSight(
 }
 
 function revealFrom(
-  world: World,
+  world: FogSource,
   grid: FogGrid,
   srcCol: number,
   srcRow: number,
@@ -153,7 +164,7 @@ function revealFrom(
   }
 }
 
-function buildingFootprint(building: Building, map: GameMap): Set<number> {
+function buildingFootprint(building: Pick<Building, 'col' | 'row' | 'cols' | 'rows'>, map: GameMap): Set<number> {
   const cells = new Set<number>();
   for (let row = building.row; row < building.row + building.rows; row++) {
     for (let col = building.col; col < building.col + building.cols; col++) {
@@ -167,7 +178,7 @@ function buildingFootprint(building: Building, map: GameMap): Set<number> {
  * Полный пересчёт видимости (спека §9): свои юниты (радиус обзора типа), замок 8,
  * башня 9; лес и стены/постройки блокируют обзор; видимое запоминается в explored.
  */
-export function recomputeFog(world: World, grid: FogGrid): void {
+export function recomputeFog(world: FogSource, grid: FogGrid): void {
   fillAll(grid.visible, 0);
 
   for (const unit of world.units) {
@@ -204,7 +215,7 @@ export function recomputeFog(world: World, grid: FogGrid): void {
 /**
  * Тик тумана: пересчёт не чаще 5 раз/сек (спека §9), независимо от шага симуляции.
  */
-export function updateFog(world: World, grid: FogGrid, dt: number): void {
+export function updateFog(world: FogSource, grid: FogGrid, dt: number): void {
   grid.timer -= dt;
   if (grid.timer > 1e-9) return;
   grid.timer = max(grid.timer, -FOG.updateIntervalSec) + FOG.updateIntervalSec;
