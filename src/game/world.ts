@@ -59,7 +59,7 @@ export interface World {
   winner: Winner | undefined;
   /** Лимит партии в секундах (PvP); без лимита — `undefined`. */
   limitSec: number | undefined;
-  /** Статистика игрока для экрана исхода. */
+  /** Статистика каждой стороны для экрана исхода. */
   stats: Record<PlayerId, MatchStats>;
   /** Затухание погибших сущностей (только для отрисовки). */
   fades: DeathFade[];

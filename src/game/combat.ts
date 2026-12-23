@@ -2,7 +2,7 @@ import { abs, floor, hypot, INF, len, max, min, removeAt } from 'platform';
 import { BUILDINGS, COMBAT, DAMAGE_MULTIPLIERS, UNITS, WORLD } from './constants';
 import { cleanupRemovedBuilding, clearEntityReferences, pushDeathFade } from './construction';
 import { nearestWalkable } from './map';
-import { handleBuildingDestroyed } from './simulation';
+import { handleCastlesFallen } from './simulation';
 import type { Building, BuildingKind, PlayerId, TilePoint, Unit, UnitType } from './types';
 import { clearUnitPath, stepIdleUnit } from './units';
 import type { World } from './world';
@@ -446,6 +446,8 @@ function removeDead(world: World): void {
     world.stats[unit.owner].lost++;
   }
 
+  let playerCastleFell = false;
+  let aiCastleFell = false;
   for (let i = len(world.buildings) - 1; i >= 0; i--) {
     const building = world.buildings[i];
     if (building.hp > 0) continue;
@@ -463,6 +465,10 @@ function removeDead(world: World): void {
       owner: building.owner,
       kind: building.kind,
     });
-    handleBuildingDestroyed(world, building);
+    if (building.kind === 'castle') {
+      if (building.owner === 'player') playerCastleFell = true;
+      else aiCastleFell = true;
+    }
   }
+  handleCastlesFallen(world, playerCastleFell, aiCastleFell);
 }

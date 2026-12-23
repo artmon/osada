@@ -28,10 +28,14 @@ export function surrender(world: World, player: PlayerId): void {
   setWinner(world, otherPlayer(player));
 }
 
-/** Разрушение постройки: падение замка завершает партию (спека §8). */
-export function handleBuildingDestroyed(world: World, building: { owner: PlayerId; kind: string }): void {
-  if (building.kind !== 'castle') return;
-  setWinner(world, otherPlayer(building.owner));
+/**
+ * Падение замков за один шаг симуляции завершает партию (спека §8): пал один — побеждает
+ * другая сторона, пали оба — ничья (иначе победу решал бы порядок построек в списке).
+ */
+export function handleCastlesFallen(world: World, playerFell: boolean, aiFell: boolean): void {
+  if (playerFell && aiFell) setWinner(world, 'draw');
+  else if (playerFell) setWinner(world, 'ai');
+  else if (aiFell) setWinner(world, 'player');
 }
 
 function castleHp(world: World, owner: PlayerId): number {

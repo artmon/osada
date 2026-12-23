@@ -69,6 +69,16 @@ describe('победитель по сторонам', () => {
     updateCombat(world, STEP);
     expect(world.winner).toBe('ai');
   });
+
+  it('оба замка пали в один шаг — ничья, а не победа по порядку в списке', () => {
+    const world = createWorld(createMap());
+    castleOf(world, 'player').hp = 0;
+    castleOf(world, 'ai').hp = 0;
+    updateCombat(world, STEP);
+    expect(world.winner).toBe('draw');
+    expect(world.outcome).toBe('draw');
+    expect(world.buildings.some((b) => b.kind === 'castle')).toBe(false);
+  });
 });
 
 describe('лимит времени', () => {

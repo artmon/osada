@@ -43,7 +43,9 @@ export function soundForEvent(event: SimEvent): SoundId | undefined {
       // Тревога — только у своей базы.
       return event.owner === 'player' ? 'alert' : undefined;
     case 'outcome':
-      return event.outcome === 'victory' ? 'victory' : 'defeat';
+      // У ничьей своего звука нет.
+      if (event.outcome === 'victory') return 'victory';
+      return event.outcome === 'defeat' ? 'defeat' : undefined;
   }
 }
 
