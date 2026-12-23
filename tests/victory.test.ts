@@ -4,7 +4,7 @@ import { updateCombat } from '../src/game/combat';
 import { createMap, tileIndex } from '../src/game/map';
 import { updateProduction } from '../src/game/production';
 import { queueRecruit } from '../src/game/production';
-import { setOutcome, surrender } from '../src/game/simulation';
+import { setWinner, surrender } from '../src/game/simulation';
 import type { Building } from '../src/game/types';
 import { applyCommand, createWorld, spawnUnit, updateWorld, type World } from '../src/game/world';
 
@@ -69,7 +69,7 @@ describe('Победа и поражение', () => {
     updateWorld(world, STEP);
     const timeBefore = world.timeSec;
     const goldBefore = world.gold.player;
-    setOutcome(world, 'victory');
+    setWinner(world, 'player');
     expect(world.outcomeAtSec).toBe(timeBefore);
 
     const xBefore = unit.x;
@@ -93,7 +93,7 @@ describe('Победа и поражение', () => {
   it('повторная сдача/исход не меняют уже зафиксированный результат', () => {
     const world = freshWorld();
     world.timeSec = 42;
-    setOutcome(world, 'victory');
+    setWinner(world, 'player');
     surrender(world, 'player');
     expect(world.outcome).toBe('victory');
     expect(world.outcomeAtSec).toBe(42);
@@ -102,13 +102,15 @@ describe('Победа и поражение', () => {
   it('«Ещё раз»: новый мир с той же карты начинает партию заново', () => {
     const map = createMap();
     const first = createWorld(map);
-    setOutcome(first, 'defeat');
-    first.stats.produced = 7;
+    setWinner(first, 'ai');
+    first.stats.player.produced = 7;
     const second = createWorld(map);
     expect(second.outcome).toBe('playing');
     expect(second.outcomeAtSec).toBeUndefined();
     expect(second.timeSec).toBe(0);
-    expect(second.stats).toEqual({ produced: 0, lost: 0, goldSpent: 0 });
+    expect(second.stats.player).toEqual({ produced: 0, lost: 0, goldSpent: 0 });
+    expect(second.stats.ai).toEqual({ produced: 0, lost: 0, goldSpent: 0 });
+    expect(second.winner).toBeUndefined();
     expect(second.units).toHaveLength(0);
     expect(second.fades).toHaveLength(0);
     expect(second.gold.player).toBe(ECONOMY.startingGold);
@@ -121,20 +123,20 @@ describe('Статистика партии', () => {
     world.gold.player = 1000;
     queueRecruit(world, 'player', 'infantry'); // 10
     queueRecruit(world, 'player', 'archer'); // 25
-    expect(world.stats.goldSpent).toBe(UNITS.infantry.cost + UNITS.archer.cost);
+    expect(world.stats.player.goldSpent).toBe(UNITS.infantry.cost + UNITS.archer.cost);
 
     // Отмена не-текущего заказа возвращает золото и уменьшает счётчик трат.
     applyCommand(world, { type: 'cancelRecruit', player: 'player', slotIndex: 1 });
-    expect(world.stats.goldSpent).toBe(UNITS.infantry.cost);
+    expect(world.stats.player.goldSpent).toBe(UNITS.infantry.cost);
 
     const ticks = Math.round(UNITS.infantry.buildTimeSec / STEP) + 1;
     for (let i = 0; i < ticks; i++) updateProduction(world, STEP);
-    expect(world.stats.produced).toBe(1);
+    expect(world.stats.player.produced).toBe(1);
 
     const victim = world.units.find((u) => u.owner === 'player');
     expect(victim).toBeDefined();
     if (victim) victim.hp = 0;
     updateCombat(world, STEP);
-    expect(world.stats.lost).toBe(1);
+    expect(world.stats.player.lost).toBe(1);
   });
 });

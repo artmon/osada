@@ -4,6 +4,7 @@
 
 import { floor, hypot, len } from 'platform';
 import {
+  PVP,
   BUILD_ORDER,
   BUILDINGS,
   ECONOMY,
@@ -341,6 +342,18 @@ export function buildArgs(kind: BuildableBuildingKind, col: number, row: number)
     if (BUILD_ORDER[i] === kind) index = i;
   }
   return [OP.build, index, col, row];
+}
+
+/** Что показывает таймер: в матче с лимитом — остаток до него, иначе время от начала партии. */
+export function clockSec(store: ClientStore): number {
+  if (store.limitSec <= 0) return store.timeSec;
+  const left = store.limitSec - store.timeSec;
+  return left > 0 ? left : 0;
+}
+
+/** Таймер подсвечивается, когда до лимита осталось мало. */
+export function clockWarning(store: ClientStore): boolean {
+  return store.limitSec > 0 && store.limitSec - store.timeSec <= PVP.limitWarningSec;
 }
 
 /** Время партии «м:сс». */

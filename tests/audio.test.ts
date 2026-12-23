@@ -68,9 +68,9 @@ describe('Звук: отображение событий и безопасно�
     expect(soundForEvent({ type: 'meleeHit', owner: 'ai' })).toBe('meleeHit');
     expect(soundForEvent({ type: 'towerShot', owner: 'player' })).toBe('towerShot');
     expect(soundForEvent({ type: 'buildingDestroyed', owner: 'ai', kind: 'wall' })).toBe('collapse');
-    expect(soundForEvent({ type: 'alert' })).toBe('alert');
-    expect(soundForEvent({ type: 'outcome', outcome: 'victory' })).toBe('victory');
-    expect(soundForEvent({ type: 'outcome', outcome: 'defeat' })).toBe('defeat');
+    expect(soundForEvent({ type: 'alert', owner: 'player' })).toBe('alert');
+    expect(soundForEvent({ type: 'outcome', outcome: 'victory', winner: 'player' })).toBe('victory');
+    expect(soundForEvent({ type: 'outcome', outcome: 'defeat', winner: 'ai' })).toBe('defeat');
   });
 
   it('без AudioContext (node) Sfx не падает, mute переключается', () => {
@@ -82,7 +82,7 @@ describe('Звук: отображение событий и безопасно�
     expect(() => {
       sfx.unlock();
       sfx.play('tick', 1);
-      sfx.handleEvents([{ type: 'alert' }], 1);
+      sfx.handleEvents([{ type: 'alert', owner: 'player' }], 1);
     }).not.toThrow();
   });
 });

@@ -443,7 +443,7 @@ function removeDead(world: World): void {
       unit,
     );
     removeAt(world.units, i);
-    if (unit.owner === 'player') world.stats.lost++;
+    world.stats[unit.owner].lost++;
   }
 
   for (let i = len(world.buildings) - 1; i >= 0; i--) {

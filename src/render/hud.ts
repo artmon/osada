@@ -270,7 +270,8 @@ export class HudLayer {
     ctx.fillStyle = victory ? COLORS.hpBar.high : COLORS.hpBar.low;
     ctx.font = `bold ${HUD.outcomeTitleFontPx}px system-ui, sans-serif`;
     const titleY = panel.y + HUD.panelPadding;
-    ctx.fillText(victory ? 'Победа' : 'Поражение', panel.x + panel.width / 2, titleY);
+    const title = victory ? 'Победа' : world.outcome === 'draw' ? 'Ничья' : 'Поражение';
+    ctx.fillText(title, panel.x + panel.width / 2, titleY);
 
     const left = panel.x + HUD.panelPadding * 2;
     const right = panel.x + panel.width - HUD.panelPadding * 2;
@@ -284,9 +285,9 @@ export class HudLayer {
       'Время партии',
       formatTime(world.outcomeAtSec ?? world.timeSec),
     );
-    y = this.drawOutcomeStat(ctx, left, right, y, 'Произведено юнитов', `${world.stats.produced}`);
-    y = this.drawOutcomeStat(ctx, left, right, y, 'Потеряно юнитов', `${world.stats.lost}`);
-    this.drawOutcomeStat(ctx, left, right, y, 'Потрачено золота', `${world.stats.goldSpent}`);
+    y = this.drawOutcomeStat(ctx, left, right, y, 'Произведено юнитов', `${world.stats.player.produced}`);
+    y = this.drawOutcomeStat(ctx, left, right, y, 'Потеряно юнитов', `${world.stats.player.lost}`);
+    this.drawOutcomeStat(ctx, left, right, y, 'Потрачено золота', `${world.stats.player.goldSpent}`);
 
     const button = layout.restartButton;
     drawButton(ctx, button, 'ready');

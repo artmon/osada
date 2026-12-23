@@ -365,7 +365,7 @@ export function handleBuildCommand(world: World, command: BuildCommand): boolean
   if (world.gold[command.player] < cost) return false;
 
   world.gold[command.player] -= cost;
-  if (command.player === 'player') world.stats.goldSpent += cost;
+  world.stats[command.player].goldSpent += cost;
   const building = createBuildingSite(world, command.player, kind, command.col, command.row);
   for (const builder of builders) {
     resetUnitOrdersForBuilder(builder);

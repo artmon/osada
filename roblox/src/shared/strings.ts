@@ -1,7 +1,7 @@
 // Строки интерфейса Roblox-версии на двух языках (спека .claude/roblox-port.md §6.6).
 // Чистый модуль: тест следит, что наборы ключей у языков совпадают. Числа — из constants.ts.
 
-import { BUILDINGS, COMBAT, ECONOMY, PRODUCTION, SELECTION, UNITS } from 'game/constants';
+import { BUILDINGS, COMBAT, ECONOMY, PRODUCTION, PVP, SELECTION, UNITS } from 'game/constants';
 import type { BuildingKind, UnitType } from 'game/types';
 import type { UnitStateKey } from './hudModel';
 import { TOUCH } from './touchModel';
@@ -17,6 +17,11 @@ export interface Strings {
   title: string;
   subtitle: string;
   menuSolo: string;
+  menuPvp: string;
+  searching: string;
+  cancel: string;
+  draw: string;
+  surrenderQuestionPvp: string;
   menuHelp: string;
   connecting: string;
   gold: string;
@@ -70,11 +75,17 @@ export interface Strings {
 const queueSize = PRODUCTION.queueSize;
 const groups = SELECTION.groupCount;
 const mine = BUILDINGS.mine;
+const limitMin = PVP.matchLimitSec / 60;
 
 const RU: Strings = {
   title: 'ОСАДА',
   subtitle: 'Разрушьте замок противника раньше, чем он разрушит ваш',
   menuSolo: 'Играть против ИИ',
+  menuPvp: 'Найти соперника',
+  searching: 'Поиск соперника…',
+  cancel: 'Отмена',
+  draw: 'НИЧЬЯ',
+  surrenderQuestionPvp: 'Сдаться? Победа достанется сопернику.',
   menuHelp: 'Как играть',
   connecting: 'Подключение…',
   gold: 'Золото',
@@ -201,6 +212,14 @@ const RU: Strings = {
           'Тап по недостроенному зданию отправляет выделенных строителей достраивать.',
       ],
     },
+    {
+      title: 'Матч с соперником',
+      lines: [
+        '«Найти соперника» — партия против другого игрока на той же карте. Правила те же, ИИ не участвует.',
+        `Партия длится не дольше ${limitMin} минут: таймер идёт к нулю. Когда время вышло, побеждает тот, у чьего замка больше прочности; при равенстве — ничья.`,
+        'Сдача или выход из игры отдают победу сопернику.',
+      ],
+    },
   ],
 };
 
@@ -208,6 +227,11 @@ const EN: Strings = {
   title: 'SIEGE',
   subtitle: 'Destroy the enemy castle before yours falls',
   menuSolo: 'Play vs AI',
+  menuPvp: 'Find opponent',
+  searching: 'Looking for an opponent…',
+  cancel: 'Cancel',
+  draw: 'DRAW',
+  surrenderQuestionPvp: 'Surrender? Your opponent will win.',
   menuHelp: 'How to play',
   connecting: 'Connecting…',
   gold: 'Gold',
@@ -332,6 +356,14 @@ const EN: Strings = {
         'Camera: drag with one finger, pinch or use “+” and “−” to zoom, tap the minimap.',
         'Builder: press a building button at the bottom, drag the building into place and tap “Place”. ' +
           'Tap an unfinished building to send the selected builders to finish it.',
+      ],
+    },
+    {
+      title: 'Playing an opponent',
+      lines: [
+        '“Find opponent” starts a match against another player on the same map. Same rules, no AI.',
+        `A match lasts at most ${limitMin} minutes: the timer counts down. When time runs out, the castle with more hit points wins; equal castles mean a draw.`,
+        'Surrendering or leaving the game gives the win to your opponent.',
       ],
     },
   ],

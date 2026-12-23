@@ -41,6 +41,8 @@ export class Minimap {
 	private unitsLayer: Frame;
 	private viewFrame: Frame;
 	private dragging = false;
+	/** Карта повёрнута на 180° — как её видит камера стороны 'ai'. */
+	private flipped = false;
 	/** Палец, который ведёт по миникарте (тач). */
 	private touch: InputObject | undefined;
 	private connections: RBXScriptConnection[] = [];
@@ -129,8 +131,12 @@ export class Minimap {
 		const focusAt = (position: Vector3) => {
 			const size = area.AbsoluteSize;
 			if (size.X <= 0 || size.Y <= 0) return;
-			const fx = math.clamp((position.X - area.AbsolutePosition.X) / size.X, 0, 1);
-			const fy = math.clamp((position.Y - area.AbsolutePosition.Y) / size.Y, 0, 1);
+			let fx = math.clamp((position.X - area.AbsolutePosition.X) / size.X, 0, 1);
+			let fy = math.clamp((position.Y - area.AbsolutePosition.Y) / size.Y, 0, 1);
+			if (this.flipped) {
+				fx = 1 - fx;
+				fy = 1 - fy;
+			}
 			onFocus(fx * MAP_STUDS.width, fy * MAP_STUDS.depth);
 		};
 		area.InputBegan.Connect((input) => {
@@ -164,6 +170,12 @@ export class Minimap {
 		this.dragging = false;
 		this.touch = undefined;
 		this.panel.Destroy();
+	}
+
+	/** Повернуть миникарту вместе с видом камеры (всё содержимое поворачивается разом). */
+	setFlipped(flipped: boolean): void {
+		this.flipped = flipped;
+		this.area.Rotation = flipped ? 180 : 0;
 	}
 
 	/** Идёт ли протяжка по миникарте: рамку выделения в мире в это время не начинать. */

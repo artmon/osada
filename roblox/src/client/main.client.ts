@@ -17,7 +17,7 @@ import {
 	type ClientStore,
 } from "../shared/clientState";
 import { cancelRecruitArgs, createSelection, recruitArgs } from "../shared/hudModel";
-import { OP, OUTCOME_CODE, ownerOfCode } from "../shared/protocol";
+import { MODE_CODE, OP, OUTCOME_CODE, ownerOfCode } from "../shared/protocol";
 import { STRINGS, type Locale } from "../shared/strings";
 import { unpackUnitRows, waitForRemotes } from "../shared/wire";
 import { CameraController } from "./camera";
@@ -97,7 +97,7 @@ let readySentAtSec: number | undefined;
 
 // Системные панели Roblox не нужны: аватара и инвентаря нет, цифры заняты отрядами.
 // Окно чата лежит поверх левой части поля и перехватывает щелчки (проверка R2 в Studio);
-// в соло он не нужен, для PvP вернётся отдельным решением (этап R5).
+// чата нет ни в соло, ни в PvP (решение владельца 23.12.2026).
 task.spawn(() => {
 	for (let attempt = 0; attempt < 10; attempt++) {
 		const [ok] = pcall(() => {
@@ -141,14 +141,35 @@ function send(args: number[], ids: number[]): void {
 	remotes.command.FireServer(args[0], args[1], args[2], args[3], ids);
 }
 
-function requestMatch(): void {
+/** Режим последней запрошенной партии: его же повторяют «Ещё раз» и повтор ready. */
+let requestedPvp = false;
+/** Вид повёрнут на 180°: игрок на стороне 'ai' тоже видит свою базу внизу слева. */
+let viewFlipped = false;
+
+function requestMatch(pvp: boolean): void {
+	requestedPvp = pvp;
 	readySentAtSec = os.clock();
-	screens.setConnecting();
-	remotes.command.FireServer(OP.ready, 0, 0, 0, []);
+	screens.setConnecting(pvp);
+	remotes.command.FireServer(OP.ready, pvp ? MODE_CODE.pvp : MODE_CODE.solo, 0, 0, []);
 }
 
 const screens: Screens = new Screens(screensGui, strings, {
-	startSolo: () => requestMatch(),
+	startSolo: () => requestMatch(false),
+	findOpponent: () => requestMatch(true),
+	cancelSearch: () => {
+		readySentAtSec = undefined;
+		remotes.command.FireServer(OP.cancelSearch, 0, 0, 0, []);
+		screens.showSearching(false);
+		screens.showMenu(true);
+	},
+	playAgain: () => {
+		if (requestedPvp) {
+			// Соперника снова ищут из меню: экран итога больше не нужен.
+			screens.showOutcome(undefined);
+			screens.showMenu(true);
+		}
+		requestMatch(requestedPvp);
+	},
 	confirmSurrender: () => send([OP.surrender, 0, 0, 0], []),
 });
 
@@ -220,12 +241,13 @@ function buildHud(touch: boolean): void {
 			startPlacement: (kind) => input.startPlacement(kind),
 			demolish: (buildingId) => send([OP.demolish, buildingId, 0, 0], []),
 			surrender: () => {
-				if (playing()) screens.showConfirm(true);
+				if (playing()) screens.showConfirm(true, store !== undefined && store.pvp);
 			},
 		},
 		metrics,
 	);
 	minimap = new Minimap(hud.dock, (x, z) => cameraController.focusOn(x, z));
+	minimap.setFlipped(viewFlipped);
 	touchBar = touch
 		? new TouchBar(hud.dock, hud.panelLeft, metrics, strings, {
 				attackMove: () => input.toggleAttackMove(),
@@ -280,15 +302,30 @@ const snapshotTowers: number[] = [];
 function outcomeName(outcome: number): string {
 	if (outcome === OUTCOME_CODE.victory) return "победа";
 	if (outcome === OUTCOME_CODE.defeat) return "поражение";
+	if (outcome === OUTCOME_CODE.draw) return "ничья";
 	if (outcome === OUTCOME_CODE.failed) return "ошибка сервера";
 	return "идёт";
 }
 
 remotes.state.OnClientEvent.Connect((...args: unknown[]) => {
 	const kind = args[0];
+	if (kind === "searching") {
+		// Сервер поставил в ожидание соперника: ready доставлен, повторять его не нужно.
+		readySentAtSec = undefined;
+		screens.showMenu(false);
+		screens.showSearching(true);
+		print(`${LOG} поиск соперника`);
+		return;
+	}
 	if (kind === "hello") {
 		const owner = ownerOfCode(args[1] as number);
-		store = createClientStore(owner);
+		const pvp = args[2] === MODE_CODE.pvp;
+		const limitSec = typeIs(args[3], "number") ? args[3] : 0;
+		store = createClientStore(owner, pvp, limitSec);
+		requestedPvp = pvp;
+		viewFlipped = owner === "ai";
+		cameraController.setFlipped(viewFlipped);
+		minimap.setFlipped(viewFlipped);
 		fog = createFogGrid(map, owner);
 		fogTimerSec = 0;
 		hudDirty = true;
@@ -301,6 +338,7 @@ remotes.state.OnClientEvent.Connect((...args: unknown[]) => {
 		minimap.reset();
 		input.reset();
 		screens.showMenu(false);
+		screens.showSearching(false);
 		screens.showHelp(false);
 		screens.showConfirm(false);
 		screens.showOutcome(undefined);
@@ -308,7 +346,7 @@ remotes.state.OnClientEvent.Connect((...args: unknown[]) => {
 		hud.setVisible(true);
 		const focus = castleFocus(owner);
 		cameraController.focusOn(focus.X, focus.Y);
-		print(`${LOG} матч начат: сторона=${owner} язык=${locale}`);
+		print(`${LOG} матч начат: режим=${pvp ? "pvp" : "соло"} сторона=${owner} лимит=${limitSec}с язык=${locale}`);
 		return;
 	}
 	if (store === undefined) return;
@@ -397,7 +435,7 @@ RunService.RenderStepped.Connect((dt) => {
 	const now = os.clock();
 	if (readySentAtSec !== undefined && now - readySentAtSec > READY_RETRY_SEC) {
 		warn(`${LOG} сервер не ответил на ready за ${READY_RETRY_SEC} с — повтор`);
-		requestMatch();
+		requestMatch(requestedPvp);
 	}
 
 	const current = store;

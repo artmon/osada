@@ -25,6 +25,11 @@ export class CameraController {
 	private touchScheme = false;
 	/** Точка фокуса показывается выше середины экрана на эту долю его высоты (низ закрыт HUD). */
 	private viewShift = 0;
+	/**
+	 * 1 — камера смотрит с юга (сторона 'player'), −1 — с севера: второй игрок видит карту
+	 * повёрнутой на 180°, и своя база у него тоже внизу слева.
+	 */
+	private facing = 1;
 
 	constructor(focusX: number, focusZ: number) {
 		this.state = createCameraState(focusX, focusZ);
@@ -70,6 +75,11 @@ export class CameraController {
 		panCamera(this.state, 0, 0);
 	}
 
+	/** Повернуть вид на 180° (сторона 'ai'). */
+	setFlipped(flipped: boolean): void {
+		this.facing = flipped ? -1 : 1;
+	}
+
 	setTouchScheme(touch: boolean): void {
 		this.touchScheme = touch;
 	}
@@ -96,7 +106,11 @@ export class CameraController {
 		const studsPerPx =
 			(2 * this.state.distance * math.tan(math.rad(VIEW.fieldOfViewDeg) / 2)) / viewportHeight;
 		// По вертикали экрана земля сжата наклоном камеры.
-		panCamera(this.state, -dxPx * studsPerPx, (-dyPx * studsPerPx) / VIEW.tiltSin);
+		panCamera(
+			this.state,
+			-dxPx * studsPerPx * this.facing,
+			((-dyPx * studsPerPx) / VIEW.tiltSin) * this.facing,
+		);
 	}
 
 	update(dt: number): void {
@@ -132,15 +146,21 @@ export class CameraController {
 		}
 		if (dirX !== 0 || dirZ !== 0) {
 			const speed = this.state.distance * VIEW.panPerDistance * dt;
-			panCamera(this.state, math.clamp(dirX, -1, 1) * speed, math.clamp(dirZ, -1, 1) * speed);
+			panCamera(
+				this.state,
+				math.clamp(dirX, -1, 1) * speed * this.facing,
+				math.clamp(dirZ, -1, 1) * speed * this.facing,
+			);
 		}
 
 		const focus = new Vector3(this.state.focusX, 0, this.state.focusZ);
 		// Камера смотрит в точку «ниже» фокуса: сам фокус поднимается к середине свободного поля.
 		const groundPerScreen =
 			(2 * this.state.distance * math.tan(math.rad(VIEW.fieldOfViewDeg) / 2)) / VIEW.tiltSin;
-		const target = focus.add(new Vector3(0, 0, this.viewShift * groundPerScreen));
-		const position = target.add(new Vector3(0, cameraHeight(this.state), cameraBack(this.state)));
+		const target = focus.add(new Vector3(0, 0, this.viewShift * groundPerScreen * this.facing));
+		const position = target.add(
+			new Vector3(0, cameraHeight(this.state), cameraBack(this.state) * this.facing),
+		);
 		// Стандартные скрипты камеры могут вернуть свой режим — держим Scriptable каждый кадр.
 		camera.CameraType = Enum.CameraType.Scriptable;
 		camera.FieldOfView = VIEW.fieldOfViewDeg;

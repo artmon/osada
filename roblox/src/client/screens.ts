@@ -32,12 +32,19 @@ function centered(label: TextLabel): TextLabel {
 
 export interface ScreenCallbacks {
 	startSolo: () => void;
+	findOpponent: () => void;
+	cancelSearch: () => void;
+	/** «Ещё раз»: новая партия в том же режиме. */
+	playAgain: () => void;
 	confirmSurrender: () => void;
 }
 
 export class Screens {
 	private menu: Frame;
 	private soloButton: TextButton;
+	private pvpButton: TextButton;
+	private searching: Frame;
+	private confirmQuestion: TextLabel;
 	private help: Frame;
 	private helpPanel: Frame;
 	private outcome: Frame;
@@ -52,7 +59,7 @@ export class Screens {
 	) {
 		// --- Меню ------------------------------------------------------------------------------
 		this.menu = makeShade(parent, 0.35);
-		const menuPanel = makePanel(this.menu, new UDim2(0, 420, 0, 300), new UDim2(0.5, 0, 0.5, 0), CENTER);
+		const menuPanel = makePanel(this.menu, new UDim2(0, 420, 0, 368), new UDim2(0.5, 0, 0.5, 0), CENTER);
 		const title = centered(makeLabel(menuPanel, new UDim2(1, 0, 0, 70), new UDim2(0, 0, 0, 18), strings.title, 60, true));
 		title.TextColor3 = THEME.gold;
 		const subtitle = centered(
@@ -62,8 +69,17 @@ export class Screens {
 		subtitle.TextColor3 = THEME.textDim;
 		this.soloButton = makeButton(menuPanel, new UDim2(1, -80, 0, BUTTON_H), new UDim2(0, 40, 0, 150), strings.menuSolo, 24);
 		this.soloButton.Activated.Connect(() => this.callbacks.startSolo());
-		const helpButton = makeButton(menuPanel, new UDim2(1, -80, 0, BUTTON_H), new UDim2(0, 40, 0, 218), strings.menuHelp, 20);
+		this.pvpButton = makeButton(menuPanel, new UDim2(1, -80, 0, BUTTON_H), new UDim2(0, 40, 0, 218), strings.menuPvp, 24);
+		this.pvpButton.Activated.Connect(() => this.callbacks.findOpponent());
+		const helpButton = makeButton(menuPanel, new UDim2(1, -80, 0, BUTTON_H), new UDim2(0, 40, 0, 286), strings.menuHelp, 20);
 		helpButton.Activated.Connect(() => this.showHelp(true));
+
+		// --- Поиск соперника -------------------------------------------------------------------
+		this.searching = makeShade(parent, 0.35);
+		const searchPanel = makePanel(this.searching, new UDim2(0, 420, 0, 170), new UDim2(0.5, 0, 0.5, 0), CENTER);
+		centered(makeLabel(searchPanel, new UDim2(1, -40, 0, 60), new UDim2(0, 20, 0, 18), strings.searching, 24, true));
+		const cancelSearch = makeButton(searchPanel, new UDim2(0, 200, 0, BUTTON_H), new UDim2(0.5, -100, 1, -(BUTTON_H + 14)), strings.cancel, 20);
+		cancelSearch.Activated.Connect(() => this.callbacks.cancelSearch());
 
 		// --- «Как играть» ----------------------------------------------------------------------
 		this.help = makeShade(parent, 0.45);
@@ -114,7 +130,7 @@ export class Screens {
 			this.outcomeValues.push(value);
 		}
 		const again = makeButton(outcomePanel, new UDim2(0, 160, 0, BUTTON_H), new UDim2(0, 30, 1, -(BUTTON_H + 18)), strings.again, 22);
-		again.Activated.Connect(() => this.callbacks.startSolo());
+		again.Activated.Connect(() => this.callbacks.playAgain());
 		const toMenu = makeButton(outcomePanel, new UDim2(0, 160, 0, BUTTON_H), new UDim2(1, -190, 1, -(BUTTON_H + 18)), strings.toMenu, 22);
 		toMenu.Activated.Connect(() => {
 			this.showOutcome(undefined);
@@ -128,6 +144,7 @@ export class Screens {
 			makeLabel(confirmPanel, new UDim2(1, -40, 0, 70), new UDim2(0, 20, 0, 14), strings.surrenderQuestion, 21),
 		);
 		question.TextWrapped = true;
+		this.confirmQuestion = question;
 		const yes = makeButton(confirmPanel, new UDim2(0, 170, 0, BUTTON_H), new UDim2(0, 30, 1, -(BUTTON_H + 14)), strings.yes, 20);
 		yes.Activated.Connect(() => {
 			this.showConfirm(false);
@@ -145,19 +162,30 @@ export class Screens {
 
 	showMenu(visible: boolean): void {
 		setVisible(this.menu, visible);
-		if (visible) setText(this.soloButton, this.strings.menuSolo);
+		if (visible) {
+			setText(this.soloButton, this.strings.menuSolo);
+			setText(this.pvpButton, this.strings.menuPvp);
+		}
 	}
 
-	/** Кнопка «Играть» показывает ожидание, пока сервер не ответил. */
-	setConnecting(): void {
-		setText(this.soloButton, this.strings.connecting);
+	/** Нажатая кнопка режима показывает ожидание, пока сервер не ответил. */
+	setConnecting(pvp: boolean): void {
+		setText(pvp ? this.pvpButton : this.soloButton, this.strings.connecting);
+	}
+
+	showSearching(visible: boolean): void {
+		setVisible(this.searching, visible);
 	}
 
 	showHelp(visible: boolean): void {
 		setVisible(this.help, visible);
 	}
 
-	showConfirm(visible: boolean): void {
+	/** `pvp` — вопрос напоминает, что победа уйдёт сопернику. */
+	showConfirm(visible: boolean, pvp = false): void {
+		if (visible) {
+			setText(this.confirmQuestion, pvp ? this.strings.surrenderQuestionPvp : this.strings.surrenderQuestion);
+		}
 		setVisible(this.confirm, visible);
 	}
 
@@ -176,6 +204,8 @@ export class Screens {
 		} else if (store.outcome === OUTCOME_CODE.defeat) {
 			title = strings.defeat;
 			color = THEME.bad;
+		} else if (store.outcome === OUTCOME_CODE.draw) {
+			title = strings.draw;
 		}
 		setText(this.outcomeTitle, title);
 		this.outcomeTitle.TextColor3 = color;
@@ -193,6 +223,12 @@ export class Screens {
 
 	/** Открыт ли экран, перекрывающий игру: ввод в мир и горячие клавиши в это время молчат. */
 	isBlocking(): boolean {
-		return this.menu.Visible || this.help.Visible || this.outcome.Visible || this.confirm.Visible;
+		return (
+			this.menu.Visible ||
+			this.searching.Visible ||
+			this.help.Visible ||
+			this.outcome.Visible ||
+			this.confirm.Visible
+		);
 	}
 }

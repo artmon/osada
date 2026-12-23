@@ -3,7 +3,7 @@
 
 import { ceil, floor, len, max, min, round } from 'platform';
 import { BUILDINGS, PRODUCTION, UNIT_ORDER, UNITS } from 'game/constants';
-import type { BuildingKind, PlayerId, UnitType } from 'game/types';
+import type { BuildingKind, Outcome, PlayerId, UnitType } from 'game/types';
 
 export const NET = {
   remotesFolder: 'OsadaRemotes',
@@ -55,6 +55,8 @@ export const OP = {
   build: 8,
   resumeBuild: 9,
   demolish: 10,
+  /** Отменить поиск соперника. */
+  cancelSearch: 11,
 } as const;
 
 export const OUTCOME_CODE = {
@@ -63,6 +65,14 @@ export const OUTCOME_CODE = {
   defeat: 2,
   /** Матч остановлен из-за ошибки симуляции (спека §8). */
   failed: 3,
+  /** Ничья: лимит времени PvP при равных замках. */
+  draw: 4,
+} as const;
+
+/** Режим в `ready` (аргумент a) и в `hello`. */
+export const MODE_CODE = {
+  solo: 0,
+  pvp: 1,
 } as const;
 
 /** Кто держит золотую жилу в сообщении «hud». */
@@ -186,4 +196,12 @@ export function queueProgressSteps(unitType: UnitType, progressSec: number): num
 export function veinCode(controller: PlayerId | undefined): number {
   if (controller === undefined) return VEIN_CODE.neutral;
   return controller === 'player' ? VEIN_CODE.player : VEIN_CODE.ai;
+}
+
+/** Исход от лица стороны → код для клиента. */
+export function outcomeCodeOf(outcome: Outcome): number {
+  if (outcome === 'victory') return OUTCOME_CODE.victory;
+  if (outcome === 'defeat') return OUTCOME_CODE.defeat;
+  if (outcome === 'draw') return OUTCOME_CODE.draw;
+  return OUTCOME_CODE.playing;
 }

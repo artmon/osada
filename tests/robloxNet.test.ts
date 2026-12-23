@@ -79,7 +79,7 @@ function upsertIds(upserts: number[]): number[] {
 }
 
 function refreshFog(core: MatchCore): void {
-  recomputeFog(core.world, core.fog);
+  recomputeFog(core.world, core.seats[0].fog);
 }
 
 describe('протокол', () => {
@@ -170,7 +170,7 @@ describe('репликация юнитов с фильтром тумана', (
     const hidden = spawnUnit(core.world, 'ai', 'cavalry', far.col, far.row);
     refreshFog(core);
 
-    const { rows, gone } = collectUnitRows(core.world, core.fog, core.view);
+    const { rows, gone } = collectUnitRows(core.world, core.seats[0].fog, core.seats[0].view);
     const ids = unitIdsInRows(rows);
     expect(ids).toContain(own.id);
     expect(ids).toContain(seen.id);
@@ -187,7 +187,7 @@ describe('репликация юнитов с фильтром тумана', (
     unit.attackFlashTtl = 0.1;
     refreshFog(core);
 
-    const { rows } = collectUnitRows(core.world, core.fog, core.view);
+    const { rows } = collectUnitRows(core.world, core.seats[0].fog, core.seats[0].view);
     const at = rows.indexOf(unit.id);
     expect(at % NET.unitRowSize).toBe(0);
     expect(dequantizePos(rows[at + 1])).toBeCloseTo(unit.x, 1);
@@ -210,7 +210,7 @@ describe('репликация юнитов с фильтром тумана', (
     idle.attackFlashY = 5;
     refreshFog(core);
 
-    const { rows } = collectUnitRows(core.world, core.fog, core.view);
+    const { rows } = collectUnitRows(core.world, core.seats[0].fog, core.seats[0].view);
     const at = rows.indexOf(archer.id);
     expect(dequantizeAim(rows[at + 5])).toBe(96);
     expect(dequantizeAim(rows[at + 6])).toBe(-40);
@@ -225,7 +225,7 @@ describe('репликация юнитов с фильтром тумана', (
     const builder = spawnUnit(core.world, 'player', 'builder', near.col, near.row);
     refreshFog(core);
     const flagsOf = (): number => {
-      const { rows } = collectUnitRows(core.world, core.fog, core.view);
+      const { rows } = collectUnitRows(core.world, core.seats[0].fog, core.seats[0].view);
       return rows[rows.indexOf(builder.id) + 4];
     };
     expect(flagsWorking(flagsOf())).toBe(false);
@@ -248,11 +248,11 @@ describe('репликация юнитов с фильтром тумана', (
     }
     refreshFog(core);
 
-    const { towers } = collectUnitRows(core.world, core.fog, core.view);
+    const { towers } = collectUnitRows(core.world, core.seats[0].fog, core.seats[0].view);
     expect(towers).toEqual([ownTower.id, quantizePos(400), quantizePos(300)]);
 
     ownTower.shotTtl = 0;
-    expect(collectUnitRows(core.world, core.fog, core.view).towers).toEqual([]);
+    expect(collectUnitRows(core.world, core.seats[0].fog, core.seats[0].view).towers).toEqual([]);
   });
 
   it('пропавший юнит попадает в gone с причиной: ушёл в туман или погиб', () => {
@@ -262,7 +262,7 @@ describe('репликация юнитов с фильтром тумана', (
     const leaving = spawnUnit(core.world, 'ai', 'archer', near.col + 2, near.row);
     const dying = spawnUnit(core.world, 'ai', 'archer', near.col - 2, near.row);
     refreshFog(core);
-    collectUnitRows(core.world, core.fog, core.view);
+    collectUnitRows(core.world, core.seats[0].fog, core.seats[0].view);
 
     const far = fieldNear('ai');
     leaving.x = (far.col + 0.5) * TILE;
@@ -270,7 +270,7 @@ describe('репликация юнитов с фильтром тумана', (
     core.world.units.splice(core.world.units.indexOf(dying), 1);
     refreshFog(core);
 
-    const { rows, gone } = collectUnitRows(core.world, core.fog, core.view);
+    const { rows, gone } = collectUnitRows(core.world, core.seats[0].fog, core.seats[0].view);
     expect(unitIdsInRows(rows)).not.toContain(leaving.id);
     const reasons = new Map<number, number>();
     for (let i = 0; i < gone.length; i += 2) reasons.set(gone[i], gone[i + 1]);
@@ -279,33 +279,33 @@ describe('репликация юнитов с фильтром тумана', (
     expect(reasons.size).toBe(2);
 
     // Второй раз о тех же юнитах не сообщается.
-    expect(collectUnitRows(core.world, core.fog, core.view).gone).toEqual([]);
+    expect(collectUnitRows(core.world, core.seats[0].fog, core.seats[0].view).gone).toEqual([]);
   });
 });
 
 describe('репликация построек', () => {
   it('сначала клиент получает только свои постройки, затем — только изменения', () => {
     const core = createSoloMatch();
-    const first = collectBuildingChanges(core.world, core.fog, core.view);
+    const first = collectBuildingChanges(core.world, core.seats[0].fog, core.seats[0].view);
     const ownIds = core.world.buildings.filter((b) => b.owner === 'player').map((b) => b.id);
     expect(upsertIds(first.upserts).sort((a, b) => a - b)).toEqual(ownIds.sort((a, b) => a - b));
     expect(first.removes).toEqual([]);
 
-    const second = collectBuildingChanges(core.world, core.fog, core.view);
+    const second = collectBuildingChanges(core.world, core.seats[0].fog, core.seats[0].view);
     expect(second.upserts).toEqual([]);
     expect(second.removes).toEqual([]);
 
     const wall = core.world.buildings.find((b) => b.owner === 'player' && b.kind === 'wall');
     if (!wall) throw new Error('нет стены игрока');
     wall.hp -= 30;
-    const third = collectBuildingChanges(core.world, core.fog, core.view);
+    const third = collectBuildingChanges(core.world, core.seats[0].fog, core.seats[0].view);
     expect(upsertIds(third.upserts)).toEqual([wall.id]);
     expect(third.upserts[5]).toBe(hpToByte(wall.hp, wall.maxHp));
   });
 
   it('чужая постройка в тумане остаётся в последнем виденном состоянии', () => {
     const core = createSoloMatch();
-    collectBuildingChanges(core.world, core.fog, core.view);
+    collectBuildingChanges(core.world, core.seats[0].fog, core.seats[0].view);
     const enemyWall = core.world.buildings.find((b) => b.owner === 'ai' && b.kind === 'wall');
     const enemyCastle = core.world.buildings.find((b) => b.owner === 'ai' && b.kind === 'castle');
     if (!enemyWall || !enemyCastle) throw new Error('нет базы ИИ');
@@ -314,7 +314,7 @@ describe('репликация построек', () => {
     const spot = fieldNear('ai');
     const scout = spawnUnit(core.world, 'player', 'cavalry', spot.col, spot.row);
     refreshFog(core);
-    const seen = collectBuildingChanges(core.world, core.fog, core.view);
+    const seen = collectBuildingChanges(core.world, core.seats[0].fog, core.seats[0].view);
     expect(seen.upserts.length).toBeGreaterThan(0);
     const seenIds = upsertIds(seen.upserts);
     for (const id of seenIds) {
@@ -329,28 +329,28 @@ describe('репликация построек', () => {
     scout.y = (home.row + 0.5) * TILE;
     refreshFog(core);
     visibleWall.hp -= 40;
-    expect(collectBuildingChanges(core.world, core.fog, core.view).upserts).toEqual([]);
+    expect(collectBuildingChanges(core.world, core.seats[0].fog, core.seats[0].view).upserts).toEqual([]);
     core.world.buildings.splice(core.world.buildings.indexOf(visibleWall), 1);
-    const whileHidden = collectBuildingChanges(core.world, core.fog, core.view);
+    const whileHidden = collectBuildingChanges(core.world, core.seats[0].fog, core.seats[0].view);
     expect(whileHidden.removes).toEqual([]);
-    expect(core.view.buildings.has(visibleWall.id)).toBe(true);
+    expect(core.seats[0].view.buildings.has(visibleWall.id)).toBe(true);
 
     // Вернулся — узнал, что постройки больше нет.
     scout.x = (spot.col + 0.5) * TILE;
     scout.y = (spot.row + 0.5) * TILE;
     refreshFog(core);
-    const back = collectBuildingChanges(core.world, core.fog, core.view);
+    const back = collectBuildingChanges(core.world, core.seats[0].fog, core.seats[0].view);
     expect(back.removes).toEqual([visibleWall.id]);
-    expect(core.view.buildings.has(visibleWall.id)).toBe(false);
+    expect(core.seats[0].view.buildings.has(visibleWall.id)).toBe(false);
   });
 
   it('о сносе своей постройки клиент узнаёт сразу', () => {
     const core = createSoloMatch();
-    collectBuildingChanges(core.world, core.fog, core.view);
+    collectBuildingChanges(core.world, core.seats[0].fog, core.seats[0].view);
     const tower = core.world.buildings.find((b) => b.owner === 'player' && b.kind === 'tower');
     if (!tower) throw new Error('нет башни игрока');
     core.world.buildings.splice(core.world.buildings.indexOf(tower), 1);
-    expect(collectBuildingChanges(core.world, core.fog, core.view).removes).toEqual([tower.id]);
+    expect(collectBuildingChanges(core.world, core.seats[0].fog, core.seats[0].view).removes).toEqual([tower.id]);
   });
 });
 
@@ -365,7 +365,7 @@ describe('приём команд', () => {
     const enemyFar = spawnUnit(core.world, 'ai', 'infantry', far.col, far.row);
     refreshFog(core);
     const decode = (op: number, x: number, y: number, z: number, ids: number[]) =>
-      decodeCommand(core.world, core.fog, core.side, op, x, y, z, ids);
+      decodeCommand(core.world, core.seats[0].fog, core.seats[0].side, op, x, y, z, ids);
     return { core, a, b, enemyNear, enemyFar, decode };
   }
 
@@ -491,7 +491,7 @@ describe('ядро матча', () => {
 
   it('команда клиента доходит до мира: заказ в замке даёт юнита', () => {
     const core = createSoloMatch();
-    const decoded = decodeCommand(core.world, core.fog, core.side, OP.recruit, unitTypeCode('infantry'), 0, 0, []);
+    const decoded = decodeCommand(core.world, core.seats[0].fog, core.seats[0].side, OP.recruit, unitTypeCode('infantry'), 0, 0, []);
     if (!decoded.command) throw new Error(decoded.reason);
     core.pending.push(decoded.command);
     const goldBefore = core.world.gold.player;
@@ -586,8 +586,8 @@ describe('состояние клиента', () => {
 describe('сервер → клиент целиком', () => {
   /** Одна отправка: то же, что делает серверный скрипт, но без упаковки в buffer. */
   function replicate(core: MatchCore, store: ReturnType<typeof createClientStore>, nowSec: number): number {
-    const units = collectUnitRows(core.world, core.fog, core.view);
-    const changes = collectBuildingChanges(core.world, core.fog, core.view);
+    const units = collectUnitRows(core.world, core.seats[0].fog, core.seats[0].view);
+    const changes = collectBuildingChanges(core.world, core.seats[0].fog, core.seats[0].view);
     for (let i = 0; i < units.rows.length; i += NET.unitRowSize) {
       expect(units.rows[i]).toBeLessThan(2 ** 32);
       expect(units.rows[i + 1]).toBeLessThanOrEqual(65535);
@@ -603,8 +603,8 @@ describe('сервер → клиент целиком', () => {
       changes.upserts,
       changes.removes,
       units.gone,
-      Math.floor(core.world.gold[core.side]),
-      core.world.incomePerSec[core.side],
+      Math.floor(core.world.gold[core.seats[0].side]),
+      core.world.incomePerSec[core.seats[0].side],
       OUTCOME_CODE.playing,
     );
     return units.rows.length / NET.unitRowSize;
@@ -612,7 +612,7 @@ describe('сервер → клиент целиком', () => {
 
   it('туман клиента по реплицированному состоянию совпадает с туманом сервера', () => {
     const core = createSoloMatch();
-    const store = createClientStore(core.side);
+    const store = createClientStore(core.seats[0].side);
     const near = fieldNear('player');
     spawnUnit(core.world, 'player', 'archer', near.col, near.row - 6);
     refreshFog(core);
@@ -620,15 +620,15 @@ describe('сервер → клиент целиком', () => {
     replicate(core, store, 0);
 
     const map = createMap();
-    const clientFog = createFogGrid(map, core.side);
+    const clientFog = createFogGrid(map, core.seats[0].side);
     recomputeFog(buildFogSource(store, map), clientFog);
-    expect(clientFog.visible).toEqual(core.fog.visible);
+    expect(clientFog.visible).toEqual(core.seats[0].fog.visible);
   });
 
   it('две минуты соло-матча: клиент знает ровно то, что вправе видеть', () => {
     const core = createSoloMatch();
-    const store = createClientStore(core.side);
-    const recruit = decodeCommand(core.world, core.fog, core.side, OP.recruit, unitTypeCode('infantry'), 0, 0, []);
+    const store = createClientStore(core.seats[0].side);
+    const recruit = decodeCommand(core.world, core.seats[0].fog, core.seats[0].side, OP.recruit, unitTypeCode('infantry'), 0, 0, []);
     let nowSec = 0;
     let maxUnits = 0;
     for (let frame = 0; frame < 30 * 120; frame++) {
@@ -651,7 +651,7 @@ describe('сервер → клиент целиком', () => {
       expect(serverUnit).toBeDefined();
       if (!serverUnit) continue;
       const idx = Math.floor(serverUnit.y / TILE) * WORLD.cols + Math.floor(serverUnit.x / TILE);
-      expect(core.fog.visible[idx]).toBe(1);
+      expect(core.seats[0].fog.visible[idx]).toBe(1);
     }
 
     // Свои постройки клиент знает все и в актуальном состоянии.
@@ -668,7 +668,7 @@ describe('сервер → клиент целиком', () => {
       let explored = false;
       for (let r = building.row; r < building.row + building.rows; r++) {
         for (let c = building.col; c < building.col + building.cols; c++) {
-          if (core.fog.explored[r * WORLD.cols + c] === 1) explored = true;
+          if (core.seats[0].fog.explored[r * WORLD.cols + c] === 1) explored = true;
         }
       }
       expect(explored).toBe(true);

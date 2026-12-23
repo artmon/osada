@@ -172,7 +172,7 @@ describe('Команда build и стройка', () => {
     expect(building.maxHp).toBe(BUILDINGS.barracks.hp);
     expect(building.queue?.orders).toEqual([]);
     expect(world.gold.player).toBe(200 - (BUILDINGS.barracks.cost ?? 0));
-    expect(world.stats.goldSpent).toBe(BUILDINGS.barracks.cost);
+    expect(world.stats.player.goldSpent).toBe(BUILDINGS.barracks.cost);
     expect(builder.buildTargetId).toBe(building.id);
     expect(builder.destination).not.toBeUndefined();
     for (let row = 58; row < 60; row++) {
@@ -524,7 +524,7 @@ describe('Производство новых зданий', () => {
     queueRecruit(world, 'player', 'archer', barracks.id);
     const cost = UNITS.archer.cost;
     const goldBefore = world.gold.player;
-    const spentBefore = world.stats.goldSpent;
+    const spentBefore = world.stats.player.goldSpent;
     applyCommand(world, {
       type: 'cancelRecruit',
       player: 'player',
@@ -533,7 +533,7 @@ describe('Производство новых зданий', () => {
     });
     expect(barracks.queue?.orders).toEqual(['infantry']);
     expect(world.gold.player).toBe(goldBefore + cost);
-    expect(world.stats.goldSpent).toBe(spentBefore - cost);
+    expect(world.stats.player.goldSpent).toBe(spentBefore - cost);
   });
 
   it('при лимите армии 60 очередь ждёт свободного слота и не теряет заказ', () => {

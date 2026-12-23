@@ -239,7 +239,11 @@ export function collectHud(world: World, fog: FogGrid, view: ClientView): HudDat
     army,
     veins,
     queues,
-    stats: [world.stats.produced, world.stats.lost, floor(world.stats.goldSpent)],
+    stats: [
+      world.stats[view.owner].produced,
+      world.stats[view.owner].lost,
+      floor(world.stats[view.owner].goldSpent),
+    ],
   };
 }
 

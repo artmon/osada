@@ -40,7 +40,8 @@ export function soundForEvent(event: SimEvent): SoundId | undefined {
     case 'buildingDestroyed':
       return 'collapse';
     case 'alert':
-      return 'alert';
+      // Тревога — только у своей базы.
+      return event.owner === 'player' ? 'alert' : undefined;
     case 'outcome':
       return event.outcome === 'victory' ? 'victory' : 'defeat';
   }

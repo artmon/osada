@@ -12,7 +12,7 @@ import { recomputeControl, updateEconomy } from './economy';
 import { nearestWalkable, tileIndex, type GameMap } from './map';
 import { FlowFieldCache } from './pathfinding';
 import { cancelRecruit, queueRecruit, updateProduction } from './production';
-import { surrender } from './simulation';
+import { checkTimeLimit, surrender } from './simulation';
 import type {
   Building,
   BuildingKind,
@@ -20,6 +20,7 @@ import type {
   DeathFade,
   MatchStats,
   Outcome,
+  Winner,
   PlayerId,
   ProductionQueue,
   SimEvent,
@@ -54,15 +55,19 @@ export interface World {
   outcome: Outcome;
   /** Время партии в момент завершения (сек), undefined пока игра идёт. */
   outcomeAtSec: number | undefined;
+  /** Победитель или ничья; `outcome` — он же от лица стороны `'player'`. */
+  winner: Winner | undefined;
+  /** Лимит партии в секундах (PvP); без лимита — `undefined`. */
+  limitSec: number | undefined;
   /** Статистика игрока для экрана исхода. */
-  stats: MatchStats;
+  stats: Record<PlayerId, MatchStats>;
   /** Затухание погибших сущностей (только для отрисовки). */
   fades: DeathFade[];
   /** События последнего шага симуляции (для звука); очищаются в начале updateWorld. */
   events: SimEvent[];
 }
 
-export function createWorld(map: GameMap): World {
+export function createWorld(map: GameMap, limitSec?: number): World {
   const world: World = {
     map,
     units: [],
@@ -78,7 +83,12 @@ export function createWorld(map: GameMap): World {
     controlTimer: ECONOMY.controlIntervalSec,
     outcome: 'playing',
     outcomeAtSec: undefined,
-    stats: { produced: 0, lost: 0, goldSpent: 0 },
+    winner: undefined,
+    limitSec,
+    stats: {
+      player: { produced: 0, lost: 0, goldSpent: 0 },
+      ai: { produced: 0, lost: 0, goldSpent: 0 },
+    },
     fades: [],
     events: [],
   };
@@ -286,24 +296,25 @@ export function updateWorld(world: World, dt: number): void {
   }
   emitAlertIfThreatened(world);
   world.timeSec += dt;
+  checkTimeLimit(world);
 }
 
-/** Тревога «враг у базы игрока»: любой вражеский юнит в радиусе тревоги от замка. */
+/** Тревога «враг у базы»: любой вражеский юнит в радиусе тревоги от замка стороны. */
 function emitAlertIfThreatened(world: World): void {
   const radiusPx = AUDIO.alertRadiusTiles * WORLD.tileSize;
   for (const building of world.buildings) {
-    if (building.owner !== 'player' || building.kind !== 'castle' || building.hp <= 0) continue;
+    if (building.kind !== 'castle' || building.hp <= 0) continue;
     const left = building.col * WORLD.tileSize;
     const top = building.row * WORLD.tileSize;
     const right = left + building.cols * WORLD.tileSize;
     const bottom = top + building.rows * WORLD.tileSize;
     for (const unit of world.units) {
-      if (unit.owner !== 'ai' || unit.hp <= 0) continue;
+      if (unit.owner === building.owner || unit.hp <= 0) continue;
       const nx = max(left, min(unit.x, right));
       const ny = max(top, min(unit.y, bottom));
       if (hypot(unit.x - nx, unit.y - ny) <= radiusPx) {
-        world.events.push({ type: 'alert' });
-        return;
+        world.events.push({ type: 'alert', owner: building.owner });
+        break;
       }
     }
   }

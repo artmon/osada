@@ -455,7 +455,7 @@ describe('Постройки и осада', () => {
     spawnUnit(world, 'ai', 'archer', 33, 25);
     updateCombat(world, STEP);
     expect(world.units.some((u) => u.id === victim.id)).toBe(false);
-    expect(world.stats.lost).toBe(1);
+    expect(world.stats.player.lost).toBe(1);
     expect(world.fades).toHaveLength(1);
     expect(world.fades[0].ttl).toBeCloseTo(RENDER.deathFadeSec, 6);
     expect(world.fades[0].unitType).toBe('infantry');

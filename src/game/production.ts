@@ -112,7 +112,7 @@ export function queueRecruit(
   if (!queue) return false;
   const cost = UNITS[unitType].cost;
   world.gold[owner] -= cost;
-  if (owner === 'player') world.stats.goldSpent += cost;
+  world.stats[owner].goldSpent += cost;
   queue.orders.push(unitType);
   return true;
 }
@@ -133,7 +133,7 @@ export function cancelRecruit(
   if (unitType === undefined) return false;
   const cost = UNITS[unitType].cost;
   world.gold[owner] += cost;
-  if (owner === 'player') world.stats.goldSpent = max(0, world.stats.goldSpent - cost);
+  world.stats[owner].goldSpent = max(0, world.stats[owner].goldSpent - cost);
   return true;
 }
 
@@ -170,7 +170,7 @@ function processQueue(
   }
   spawnUnit(world, owner, unitType, cell.col, cell.row);
   world.events.push({ type: 'unitReady', owner });
-  if (owner === 'player') world.stats.produced++;
+  world.stats[owner].produced++;
   queue.orders.shift();
   queue.progressSec = 0;
   queue.waitingForSlot = false;

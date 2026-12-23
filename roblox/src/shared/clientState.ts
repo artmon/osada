@@ -105,6 +105,10 @@ export interface ClientStats {
 
 export interface ClientStore {
   owner: PlayerId;
+  /** Матч двух людей (иначе соло против ИИ). */
+  pvp: boolean;
+  /** Лимит партии, сек; 0 — без лимита. */
+  limitSec: number;
   units: Map<number, ClientUnit>;
   buildings: Map<number, ClientBuilding>;
   /** id → seq сообщения об исчезновении: запоздавший пакет не воскресит юнита. */
@@ -137,9 +141,11 @@ export interface ClientStore {
   stats: ClientStats;
 }
 
-export function createClientStore(owner: PlayerId): ClientStore {
+export function createClientStore(owner: PlayerId, pvp = false, limitSec = 0): ClientStore {
   return {
     owner,
+    pvp,
+    limitSec,
     units: new Map<number, ClientUnit>(),
     buildings: new Map<number, ClientBuilding>(),
     goneSeq: new Map<number, number>(),

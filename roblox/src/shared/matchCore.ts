@@ -1,9 +1,10 @@
-// Ядро серверного матча (спека §5.1): мир, ИИ, туман человека и тик с фиксированным шагом.
+// Ядро серверного матча (спека §5.1): мир, ИИ (в соло), места людей с их туманом и тик с
+// фиксированным шагом.
 // Без Roblox API — тот же код исполняется в vitest.
 
 import { clearArray } from 'platform';
 import { createAiState, updateAi, type AiState } from 'game/ai';
-import { SIMULATION } from 'game/constants';
+import { PVP, SIMULATION } from 'game/constants';
 import { createFogGrid, recomputeFog, updateFog, type FogGrid } from 'game/fog';
 import { createMap, type GameMap } from 'game/map';
 import type { Command, PlayerId } from 'game/types';
@@ -11,13 +12,22 @@ import { applyCommand, createWorld, updateWorld, type World } from 'game/world';
 import { NET } from './protocol';
 import { createClientView, type ClientView } from './replication';
 
-export interface MatchCore {
-  world: World;
-  ai: AiState;
-  /** Сторона человека (в соло — всегда 'player'). */
+export type MatchMode = 'solo' | 'pvp';
+
+/** Место человека в матче: его сторона, туман и то, что сервер считает известным клиенту. */
+export interface MatchSeat {
   side: PlayerId;
   fog: FogGrid;
   view: ClientView;
+}
+
+export interface MatchCore {
+  world: World;
+  mode: MatchMode;
+  /** ИИ стороны 'ai'; в PvP его нет. */
+  ai: AiState | undefined;
+  /** Соло — одно место ('player'); PvP — по месту на сторону, где есть человек. */
+  seats: MatchSeat[];
   /** Принятые команды человека, применяются в начале следующего шага. */
   pending: Command[];
   accumulatorSec: number;
@@ -36,18 +46,20 @@ function getMap(): GameMap {
   return sharedMap;
 }
 
-export function createSoloMatch(): MatchCore {
-  const map = getMap();
-  const world = createWorld(map);
-  const side: PlayerId = 'player';
-  const fog = createFogGrid(map, side);
+function createSeat(world: World, side: PlayerId): MatchSeat {
+  const fog = createFogGrid(world.map, side);
   recomputeFog(world, fog);
+  return { side, fog, view: createClientView(side) };
+}
+
+function createCore(world: World, mode: MatchMode, ai: AiState | undefined, sides: readonly PlayerId[]): MatchCore {
+  const seats: MatchSeat[] = [];
+  for (const side of sides) seats.push(createSeat(world, side));
   return {
     world,
-    ai: createAiState(world),
-    side,
-    fog,
-    view: createClientView(side),
+    mode,
+    ai,
+    seats,
     pending: [],
     accumulatorSec: 0,
     seq: 0,
@@ -56,15 +68,38 @@ export function createSoloMatch(): MatchCore {
   };
 }
 
+export function createSoloMatch(): MatchCore {
+  const world = createWorld(getMap());
+  return createCore(world, 'solo', createAiState(world), ['player']);
+}
+
+/**
+ * Матч двух людей: ИИ нет, действует лимит времени (спека §4.3). `sides` — стороны, за которые
+ * играют люди; обычно обе, одна — только для проверки в Studio без второго клиента.
+ */
+export function createPvpMatch(sides: readonly PlayerId[] = ['player', 'ai']): MatchCore {
+  const world = createWorld(getMap(), PVP.matchLimitSec);
+  return createCore(world, 'pvp', undefined, sides);
+}
+
+export function seatOf(core: MatchCore, side: PlayerId): MatchSeat | undefined {
+  for (const seat of core.seats) {
+    if (seat.side === side) return seat;
+  }
+  return undefined;
+}
+
 /** Один шаг симуляции — тот же порядок, что в вебе (src/main.ts, stepSimulation). */
 function stepMatch(core: MatchCore, step: number): void {
   const world = core.world;
   clearArray(world.events);
   for (const command of core.pending) applyCommand(world, command);
   clearArray(core.pending);
-  for (const command of updateAi(world, core.ai, step)) applyCommand(world, command);
+  if (core.ai !== undefined) {
+    for (const command of updateAi(world, core.ai, step)) applyCommand(world, command);
+  }
   updateWorld(world, step);
-  updateFog(world, core.fog, step);
+  for (const seat of core.seats) updateFog(world, seat.fog, step);
 }
 
 /**

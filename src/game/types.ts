@@ -183,7 +183,11 @@ export interface MatchStats {
   goldSpent: number;
 }
 
-export type Outcome = 'playing' | 'victory' | 'defeat';
+/** Исход от лица стороны `'player'` (веб-версия); выводится из победителя `World.winner`. */
+export type Outcome = 'playing' | 'victory' | 'defeat' | 'draw';
+
+/** Чем кончилась партия: победившая сторона или ничья (лимит времени при равных замках). */
+export type Winner = PlayerId | 'draw';
 
 /** Событие симуляции для звука (спека §13); мир копит их за шаг. */
 export type SimEvent =
@@ -192,8 +196,8 @@ export type SimEvent =
   | { type: 'meleeHit'; owner: PlayerId }
   | { type: 'towerShot'; owner: PlayerId }
   | { type: 'buildingDestroyed'; owner: PlayerId; kind: BuildingKind }
-  | { type: 'alert' }
-  | { type: 'outcome'; outcome: Exclude<Outcome, 'playing'> };
+  | { type: 'alert'; owner: PlayerId }
+  | { type: 'outcome'; outcome: Exclude<Outcome, 'playing'>; winner: Winner };
 
 /** Затухание погибшего юнита/постройки (спека §11). */
 export interface DeathFade {

@@ -8,6 +8,8 @@ import {
 	canAffordBuilding,
 	canDemolish,
 	canRecruit,
+	clockSec,
+	clockWarning,
 	formatTime,
 	buildingStatusKey,
 	ownVeinCount,
@@ -279,7 +281,9 @@ export class Hud {
 				`   ·   ${strings.veins} ${ownVeinCount(store)}/${MAP_LAYOUT.veins.size()}` +
 				`   ·   ${strings.army} ${store.army}/${limit}`,
 		);
-		setText(this.timeLabel, formatTime(store.timeSec));
+		setText(this.timeLabel, formatTime(clockSec(store)));
+		const timeColor = clockWarning(store) ? THEME.warn : THEME.text;
+		if (this.timeLabel.TextColor3 !== timeColor) this.timeLabel.TextColor3 = timeColor;
 
 		const panel = resolveHudPanel(store, selection);
 		this.panel = panel;

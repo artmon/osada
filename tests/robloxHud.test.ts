@@ -73,10 +73,10 @@ function center(col: number): number {
 
 /** Довести до клиента всё, что сервер отправил бы сейчас: юниты, постройки, данные интерфейса. */
 function sync(core: MatchCore, store: ClientStore): void {
-  recomputeFog(core.world, core.fog);
+  recomputeFog(core.world, core.seats[0].fog);
   core.seq++;
-  const units = collectUnitRows(core.world, core.fog, core.view);
-  const changes = collectBuildingChanges(core.world, core.fog, core.view);
+  const units = collectUnitRows(core.world, core.seats[0].fog, core.seats[0].view);
+  const changes = collectBuildingChanges(core.world, core.seats[0].fog, core.seats[0].view);
   // Время клиента заведомо позже конца интерполяции: юнит стоит там, где его видит сервер.
   applySnapshotRows(store, core.seq, units.rows, NOW - 1);
   applyState(
@@ -85,11 +85,11 @@ function sync(core: MatchCore, store: ClientStore): void {
     changes.upserts,
     changes.removes,
     units.gone,
-    Math.floor(core.world.gold[core.side]),
-    core.world.incomePerSec[core.side],
+    Math.floor(core.world.gold[core.seats[0].side]),
+    core.world.incomePerSec[core.seats[0].side],
     OUTCOME_CODE.playing,
   );
-  const hud = collectHud(core.world, core.fog, core.view);
+  const hud = collectHud(core.world, core.seats[0].fog, core.seats[0].view);
   applyHud(store, hud.timeSec, hud.army, hud.veins, hud.queues, hud.stats);
 }
 
@@ -105,7 +105,7 @@ function run(core: MatchCore, seconds: number): void {
 }
 
 function submit(core: MatchCore, args: number[], ids: number[]): void {
-  const decoded = decodeCommand(core.world, core.fog, core.side, args[0], args[1], args[2], args[3], ids);
+  const decoded = decodeCommand(core.world, core.seats[0].fog, core.seats[0].side, args[0], args[1], args[2], args[3], ids);
   if (!decoded.command) throw new Error(`команда отклонена: ${decoded.reason}`);
   core.pending.push(decoded.command);
 }
@@ -145,7 +145,7 @@ describe('данные интерфейса в репликации', () => {
     const { core } = setup();
     submit(core, recruitArgs('cavalry', 0), []);
     run(core, STEP);
-    const hud = collectHud(core.world, core.fog, core.view);
+    const hud = collectHud(core.world, core.seats[0].fog, core.seats[0].view);
     expect(hud.queues.length).toBe(NET.queueRowSize);
     expect(hud.queues[0]).toBe(0);
     expect(hud.queues[3]).toBe(unitTypeCode('cavalry'));
@@ -181,11 +181,11 @@ describe('данные интерфейса в репликации', () => {
 
   it('сообщение уходит только при изменениях', () => {
     const { core } = setup();
-    const first = collectHud(core.world, core.fog, core.view);
+    const first = collectHud(core.world, core.seats[0].fog, core.seats[0].view);
     expect(sameHud(undefined, first)).toBe(false);
-    expect(sameHud(first, collectHud(core.world, core.fog, core.view))).toBe(true);
+    expect(sameHud(first, collectHud(core.world, core.seats[0].fog, core.seats[0].view))).toBe(true);
     run(core, 1.2);
-    expect(sameHud(first, collectHud(core.world, core.fog, core.view))).toBe(false);
+    expect(sameHud(first, collectHud(core.world, core.seats[0].fog, core.seats[0].view))).toBe(false);
   });
 });
 
@@ -200,7 +200,7 @@ describe('что под курсором и что делает клик', () =>
     const click = (col: number, row: number, selected: number[], shift = false, buildingId?: number) =>
       resolvePrimaryClick(
         base.store,
-        base.core.fog,
+        base.core.seats[0].fog,
         { unitIds: selected, buildingId },
         center(col),
         center(row),
@@ -246,7 +246,7 @@ describe('что под курсором и что делает клик', () =>
     const act = (selected: number[], shift: boolean) =>
       resolvePrimaryClick(
         store,
-        core.fog,
+        core.seats[0].fog,
         { unitIds: selected, buildingId: undefined },
         center(gate.col),
         center(gate.row),
@@ -297,7 +297,7 @@ describe('что под курсором и что делает клик', () =>
     // Луч упёрся в землю за замком (клетка севернее), но на высоте фигур прошёл над замком.
     const action = resolvePrimaryClick(
       store,
-      core.fog,
+      core.seats[0].fog,
       { unitIds: [soldier.id], buildingId: undefined },
       center(own.col - 3),
       center(own.row + 1),
@@ -461,9 +461,9 @@ describe('кодирование приказов', () => {
     const { core } = setup();
     const at = field();
     const builder = spawnUnit(core.world, 'player', 'builder', at.col, at.row);
-    recomputeFog(core.world, core.fog);
+    recomputeFog(core.world, core.seats[0].fog);
     const decode = (args: number[], ids: number[]) =>
-      decodeCommand(core.world, core.fog, core.side, args[0], args[1], args[2], args[3], ids).command;
+      decodeCommand(core.world, core.seats[0].fog, core.seats[0].side, args[0], args[1], args[2], args[3], ids).command;
     for (const unitType of UNIT_ORDER) {
       expect(decode(recruitArgs(unitType, 0), [])).toMatchObject({ type: 'recruit', unitType });
     }
