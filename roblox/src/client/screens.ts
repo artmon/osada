@@ -1,4 +1,5 @@
 // Экраны поверх игры (спека §6.5): меню, «Как играть», итог партии, подтверждение сдачи.
+// Кнопки высотой 56 px раскладки: на телефоне (масштаб не меньше 0,8) это не меньше 44 pt.
 
 import type { ClientStore } from "../shared/clientState";
 import { formatTime } from "../shared/hudModel";
@@ -7,6 +8,9 @@ import type { Strings } from "../shared/strings";
 import { makeButton, makeLabel, makePanel, setText, setVisible, THEME } from "./gui";
 
 const CENTER = new Vector2(0.5, 0.5);
+const BUTTON_H = 56;
+const HELP_W = 680;
+const HELP_H = 560;
 
 function makeShade(parent: Instance, transparency: number): Frame {
 	const shade = new Instance("Frame");
@@ -35,6 +39,7 @@ export class Screens {
 	private menu: Frame;
 	private soloButton: TextButton;
 	private help: Frame;
+	private helpPanel: Frame;
 	private outcome: Frame;
 	private outcomeTitle: TextLabel;
 	private outcomeValues: TextLabel[] = [];
@@ -55,17 +60,18 @@ export class Screens {
 		);
 		subtitle.TextWrapped = true;
 		subtitle.TextColor3 = THEME.textDim;
-		this.soloButton = makeButton(menuPanel, new UDim2(1, -80, 0, 52), new UDim2(0, 40, 0, 150), strings.menuSolo, 24);
+		this.soloButton = makeButton(menuPanel, new UDim2(1, -80, 0, BUTTON_H), new UDim2(0, 40, 0, 150), strings.menuSolo, 24);
 		this.soloButton.Activated.Connect(() => this.callbacks.startSolo());
-		const helpButton = makeButton(menuPanel, new UDim2(1, -80, 0, 44), new UDim2(0, 40, 0, 216), strings.menuHelp, 20);
+		const helpButton = makeButton(menuPanel, new UDim2(1, -80, 0, BUTTON_H), new UDim2(0, 40, 0, 218), strings.menuHelp, 20);
 		helpButton.Activated.Connect(() => this.showHelp(true));
 
 		// --- «Как играть» ----------------------------------------------------------------------
 		this.help = makeShade(parent, 0.45);
-		const helpPanel = makePanel(this.help, new UDim2(0, 680, 0, 560), new UDim2(0.5, 0, 0.5, 0), CENTER);
+		const helpPanel = makePanel(this.help, new UDim2(0, HELP_W, 0, HELP_H), new UDim2(0.5, 0, 0.5, 0), CENTER);
+		this.helpPanel = helpPanel;
 		centered(makeLabel(helpPanel, new UDim2(1, 0, 0, 40), new UDim2(0, 0, 0, 8), strings.menuHelp, 26, true));
 		const scroll = new Instance("ScrollingFrame");
-		scroll.Size = new UDim2(1, -32, 1, -112);
+		scroll.Size = new UDim2(1, -32, 1, -(52 + BUTTON_H + 20));
 		scroll.Position = new UDim2(0, 16, 0, 52);
 		scroll.BackgroundTransparency = 1;
 		scroll.BorderSizePixel = 0;
@@ -91,7 +97,7 @@ export class Screens {
 				text.LayoutOrder = order++;
 			}
 		}
-		const closeHelp = makeButton(helpPanel, new UDim2(0, 160, 0, 40), new UDim2(0.5, -80, 1, -50), strings.close, 20);
+		const closeHelp = makeButton(helpPanel, new UDim2(0, 160, 0, BUTTON_H), new UDim2(0.5, -80, 1, -(BUTTON_H + 10)), strings.close, 20);
 		closeHelp.Activated.Connect(() => this.showHelp(false));
 
 		// --- Итог партии -----------------------------------------------------------------------
@@ -107,9 +113,9 @@ export class Screens {
 			value.TextXAlignment = Enum.TextXAlignment.Right;
 			this.outcomeValues.push(value);
 		}
-		const again = makeButton(outcomePanel, new UDim2(0, 160, 0, 46), new UDim2(0, 30, 1, -66), strings.again, 22);
+		const again = makeButton(outcomePanel, new UDim2(0, 160, 0, BUTTON_H), new UDim2(0, 30, 1, -(BUTTON_H + 18)), strings.again, 22);
 		again.Activated.Connect(() => this.callbacks.startSolo());
-		const toMenu = makeButton(outcomePanel, new UDim2(0, 160, 0, 46), new UDim2(1, -190, 1, -66), strings.toMenu, 22);
+		const toMenu = makeButton(outcomePanel, new UDim2(0, 160, 0, BUTTON_H), new UDim2(1, -190, 1, -(BUTTON_H + 18)), strings.toMenu, 22);
 		toMenu.Activated.Connect(() => {
 			this.showOutcome(undefined);
 			this.showMenu(true);
@@ -122,13 +128,19 @@ export class Screens {
 			makeLabel(confirmPanel, new UDim2(1, -40, 0, 70), new UDim2(0, 20, 0, 14), strings.surrenderQuestion, 21),
 		);
 		question.TextWrapped = true;
-		const yes = makeButton(confirmPanel, new UDim2(0, 170, 0, 44), new UDim2(0, 30, 1, -62), strings.yes, 20);
+		const yes = makeButton(confirmPanel, new UDim2(0, 170, 0, BUTTON_H), new UDim2(0, 30, 1, -(BUTTON_H + 14)), strings.yes, 20);
 		yes.Activated.Connect(() => {
 			this.showConfirm(false);
 			this.callbacks.confirmSurrender();
 		});
-		const no = makeButton(confirmPanel, new UDim2(0, 170, 0, 44), new UDim2(1, -200, 1, -62), strings.no, 20);
+		const no = makeButton(confirmPanel, new UDim2(0, 170, 0, BUTTON_H), new UDim2(1, -200, 1, -(BUTTON_H + 14)), strings.no, 20);
 		no.Activated.Connect(() => this.showConfirm(false));
+	}
+
+	/** Справка не выше окна: на телефоне панель ужимается, текст прокручивается. */
+	layout(viewportHeight: number, scale: number): void {
+		const height = math.min(HELP_H, math.floor(viewportHeight / scale) - 24);
+		this.helpPanel.Size = new UDim2(0, HELP_W, 0, math.max(200, height));
 	}
 
 	showMenu(visible: boolean): void {

@@ -50,10 +50,14 @@ export function panCamera(state: CameraState, dx: number, dz: number): void {
   state.focusZ = max(0, min(MAP_STUDS.depth, state.focusZ + dz));
 }
 
+/** Умножить дистанцию камеры (щипок): `factor` < 1 — приблизить. */
+export function scaleCameraDistance(state: CameraState, factor: number): void {
+  state.distance = max(VIEW.minDistance, min(VIEW.maxDistance, state.distance * factor));
+}
+
 /** Зум колесом: `wheel` > 0 — приблизить. */
 export function zoomCamera(state: CameraState, wheel: number): void {
-  const factor = 1 - wheel * VIEW.zoomStep;
-  state.distance = max(VIEW.minDistance, min(VIEW.maxDistance, state.distance * factor));
+  scaleCameraDistance(state, 1 - wheel * VIEW.zoomStep);
 }
 
 /** Высота камеры над землёй и её отступ «на зрителя» от точки фокуса. */

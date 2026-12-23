@@ -40,6 +40,12 @@
           "$path": "out/roblox/src/client"
         }
       }
+    },
+    "StarterGui": {
+      "$className": "StarterGui",
+      "$properties": {
+        "ScreenOrientation": "LandscapeSensor"
+      }
     }
   }
 }

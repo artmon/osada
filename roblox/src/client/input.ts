@@ -1,6 +1,7 @@
 // Ввод на ПК (спека §6.3): выделение кликом и рамкой, приказы ЛКМ, короткий ПКМ — снять
 // выделение или отменить режим, Q — атака-движение, Пробел — стоп, Ctrl+A — вся армия,
 // Ctrl+1–9 / 1–9 — отряды, режим размещения постройки с призраком.
+// Тач (спека §6.4) приходит сюда же готовыми жестами из client/touch.ts и кнопками тач-ряда.
 // Правила клика — в shared/hudModel (общие с тестами), здесь только события и проекция.
 
 import { INPUT, SELECTION, WORLD } from "game/constants";
@@ -21,6 +22,7 @@ import {
 	type UiSelection,
 } from "../shared/hudModel";
 import { OP } from "../shared/protocol";
+import { TOUCH } from "../shared/touchModel";
 import { UNIT_PICK_HEIGHT } from "./entities";
 import type { InputMode } from "./hud";
 import { KeyActions } from "./keys";
@@ -55,6 +57,8 @@ export interface InputDeps {
 	/** Игра перекрыта экраном или партия не идёт: мир не принимает ввод. */
 	isBlocked: () => boolean;
 	minimapDragging: () => boolean;
+	/** Середина свободного от HUD поля в координатах окна: там появляется призрак на таче. */
+	fieldCenter: () => Vector2;
 	/** Выделение или режим изменились — HUD нужно перерисовать сразу. */
 	onChanged: () => void;
 }
@@ -94,6 +98,13 @@ export class InputController {
 	private rightStart = new Vector2(0, 0);
 	private rect: Frame;
 	private keys = new KeyActions("OsadaPlay");
+	/** Тач-раскладка: постройка ставится кнопкой, призрак стоит там, куда его перетащили. */
+	private touchScheme = false;
+	/** Точка призрака на земле (пиксели мира) в тач-раскладке. */
+	private ghostPx: Vector2 | undefined;
+	private ghostAllowed = false;
+	/** Допуск выбора юнита для текущего щелчка, пиксели мира: у тапа — «под палец», у мыши 0. */
+	private pickSlopPx = 0;
 
 	constructor(
 		private deps: InputDeps,
@@ -114,7 +125,8 @@ export class InputController {
 		this.rect = rect;
 
 		UserInputService.InputBegan.Connect((input, processed) => {
-			if (processed || this.deps.isBlocked()) return;
+			// В тач-раскладке мир слушает только жесты: касание не должно сработать ещё и как мышь.
+			if (processed || this.touchScheme || this.deps.isBlocked()) return;
 			if (input.UserInputType === Enum.UserInputType.MouseButton1) {
 				if (this.deps.minimapDragging()) return;
 				this.leftDown = true;
@@ -131,7 +143,7 @@ export class InputController {
 			if (!this.dragging && this.mode === "normal") {
 				if (mouse.sub(this.leftStart).Magnitude > INPUT.dragThresholdPx) this.dragging = true;
 			}
-			if (this.dragging) this.showRect(mouse);
+			if (this.dragging) this.showRect(this.leftStart, mouse);
 		});
 		UserInputService.InputEnded.Connect((input) => {
 			if (input.UserInputType === Enum.UserInputType.MouseButton1) {
@@ -162,7 +174,10 @@ export class InputController {
 		});
 		for (let i = 0; i < math.min(DIGIT_KEYS.size(), SELECTION.groupCount); i++) {
 			const index = i;
-			this.keys.bind(`Group${i + 1}`, DIGIT_KEYS[i], () => this.groupKey(index));
+			this.keys.bind(`Group${i + 1}`, DIGIT_KEYS[i], () => {
+				if (ctrlDown()) this.saveGroup(index);
+				else this.selectGroup(index);
+			});
 		}
 	}
 
@@ -186,7 +201,11 @@ export class InputController {
 		if (this.mode === mode && this.placementKind === kind) return;
 		this.mode = mode;
 		this.placementKind = kind;
-		if (mode !== "placement") this.deps.overlays.setGhost(undefined, 0, 0, false);
+		if (mode !== "placement") {
+			this.deps.overlays.setGhost(undefined, 0, 0, false);
+			this.ghostPx = undefined;
+			this.ghostAllowed = false;
+		}
 		this.deps.onChanged();
 	}
 
@@ -196,6 +215,108 @@ export class InputController {
 		if (store === undefined || this.deps.isBlocked()) return;
 		if (this.builderIds(store).size() === 0 || !canAffordBuilding(store, kind)) return;
 		this.setMode("placement", kind);
+		if (this.touchScheme) {
+			// Призрак появляется посреди свободного поля; дальше его двигают пальцем.
+			this.ghostPx = planePoint(this.deps.fieldCenter(), 0);
+		}
+	}
+
+	// --- Тач: жесты и кнопки (спека §6.4) ---------------------------------------------------
+
+	setTouchScheme(touch: boolean): void {
+		if (this.touchScheme === touch) return;
+		this.touchScheme = touch;
+		this.cancelPointer();
+		this.setMode("normal", undefined);
+	}
+
+	/** Короткое касание: в режиме размещения переносит призрак, иначе — то же, что ЛКМ. */
+	tap(viewport: Vector2): void {
+		if (this.deps.isBlocked()) return;
+		if (this.mode === "placement" && this.touchScheme) {
+			this.moveGhost(viewport);
+			return;
+		}
+		// Палец толще курсора: допуск экрана пересчитывается в пиксели мира у точки тапа.
+		const here = planePoint(viewport, UNIT_PICK_HEIGHT);
+		const beside = planePoint(viewport.add(new Vector2(TOUCH.fingerSlopPx, 0)), UNIT_PICK_HEIGHT);
+		this.pickSlopPx = here !== undefined && beside !== undefined ? beside.sub(here).Magnitude : 0;
+		this.click(viewport);
+		this.pickSlopPx = 0;
+	}
+
+	/** Призрак постройки следует за пальцем. */
+	moveGhost(viewport: Vector2): void {
+		if (this.mode !== "placement") return;
+		const ground = planePoint(viewport, 0);
+		if (ground !== undefined) this.ghostPx = ground;
+	}
+
+	/** Протяжка одним пальцем двигает призрак, а не камеру. */
+	dragMovesGhost(): boolean {
+		return this.mode === "placement" && this.touchScheme;
+	}
+
+	/** Кнопка «Поставить»: строить там, где стоит призрак. */
+	confirmPlacement(): void {
+		const store = this.deps.getStore();
+		const ground = this.ghostPx;
+		if (store === undefined || ground === undefined || this.deps.isBlocked()) return;
+		this.placeAt(store, ground);
+	}
+
+	/** Можно ли строить там, где сейчас призрак (для кнопки «Поставить»). */
+	canConfirmPlacement(): boolean {
+		return this.mode === "placement" && this.ghostAllowed;
+	}
+
+	/** Кнопка «Отмена»: выйти из режима размещения или атаки-движения. */
+	cancelMode(): void {
+		this.setMode("normal", undefined);
+	}
+
+	/** Рамка выделения доступна только в обычном режиме. */
+	rectUpdate(from: Vector2, to: Vector2): void {
+		if (this.mode !== "normal" || this.deps.isBlocked()) return;
+		this.showRect(from, to);
+	}
+
+	rectFinish(from: Vector2, to: Vector2): void {
+		this.rect.Visible = false;
+		if (this.mode !== "normal" || this.deps.isBlocked()) return;
+		this.selectInRect(from, to);
+	}
+
+	rectHide(): void {
+		this.rect.Visible = false;
+	}
+
+	/** Снять выделение (на ПК — короткий ПКМ). */
+	clearSelection(): void {
+		const selection = this.deps.selection;
+		if (selection.unitIds.size() === 0 && selection.buildingId === undefined) return;
+		selection.unitIds = [];
+		selection.buildingId = undefined;
+		this.deps.onChanged();
+	}
+
+	/** Кнопка «Атака»: включить атаку-движение, повторное нажатие — выключить. */
+	toggleAttackMove(): void {
+		if (this.mode === "attackMove") this.setMode("normal", undefined);
+		else this.beginAttackMove();
+	}
+
+	/** Сколько живых юнитов в отряде (подпись кнопки отряда). */
+	groupSize(index: number): number {
+		const store = this.deps.getStore();
+		const group = this.groups[index];
+		if (store === undefined || group === undefined) return 0;
+		let count = 0;
+		for (const id of group) {
+			const unit = store.units.get(id);
+			if (unit !== undefined && unit.owner === store.owner) count++;
+		}
+		return count;
 	}
 
 	private builderIds(store: ClientStore): number[] {
@@ -222,11 +343,9 @@ export class InputController {
 		this.deps.onChanged();
 	}
 
-	private showRect(mouse: Vector2): void {
-		const minX = math.min(this.leftStart.X, mouse.X);
-		const minY = math.min(this.leftStart.Y, mouse.Y);
-		this.rect.Position = new UDim2(0, minX, 0, minY);
-		this.rect.Size = new UDim2(0, math.abs(mouse.X - this.leftStart.X), 0, math.abs(mouse.Y - this.leftStart.Y));
+	private showRect(from: Vector2, to: Vector2): void {
+		this.rect.Position = new UDim2(0, math.min(from.X, to.X), 0, math.min(from.Y, to.Y));
+		this.rect.Size = new UDim2(0, math.abs(to.X - from.X), 0, math.abs(to.Y - from.Y));
 		this.rect.Visible = true;
 	}
 
@@ -252,6 +371,22 @@ export class InputController {
 		this.selectUnits(ids, shiftDown());
 	}
 
+	/** Поставить постройку центром в точку земли (пиксели мира). */
+	private placeAt(store: ClientStore, ground: Vector2): void {
+		const kind = this.placementKind;
+		const builders = this.builderIds(store);
+		if (kind === undefined || builders.size() === 0) {
+			this.setMode("normal", undefined);
+			return;
+		}
+		const origin = placementOrigin(kind, ground.X, ground.Y);
+		// Запрещённое место (красный призрак) — ничего не делаем, режим остаётся.
+		if (!canPlaceLocally(store, this.deps.map, kind, origin.col, origin.row)) return;
+		if (!canAffordBuilding(store, kind)) return;
+		this.deps.send(buildArgs(kind, origin.col, origin.row), clampIds(builders));
+		this.setMode("normal", undefined);
+	}
+
 	private click(mouse: Vector2): void {
 		const store = this.deps.getStore();
 		const fog = this.deps.getFog();
@@ -264,18 +399,7 @@ export class InputController {
 		const row = math.floor(ground.Y / TILE);
 
 		if (this.mode === "placement") {
-			const kind = this.placementKind;
-			const builders = this.builderIds(store);
-			if (kind === undefined || builders.size() === 0) {
-				this.setMode("normal", undefined);
-				return;
-			}
-			const origin = placementOrigin(kind, ground.X, ground.Y);
-			// Запрещённое место (красный призрак) — щелчок ничего не делает, режим остаётся.
-			if (!canPlaceLocally(store, this.deps.map, kind, origin.col, origin.row)) return;
-			if (!canAffordBuilding(store, kind)) return;
-			this.deps.send(buildArgs(kind, origin.col, origin.row), clampIds(builders));
-			this.setMode("normal", undefined);
+			this.placeAt(store, ground);
 			return;
 		}
 
@@ -299,6 +423,7 @@ export class InputController {
 			body.Y,
 			os.clock(),
 			shiftDown(),
+			this.pickSlopPx,
 		);
 		if (action.kind === "selectUnit") {
 			// Shift+щелчок по уже выделенному убирает его из выделения (спека §6.3);
@@ -331,11 +456,7 @@ export class InputController {
 			this.setMode("normal", undefined);
 			return;
 		}
-		const selection = this.deps.selection;
-		if (selection.unitIds.size() === 0 && selection.buildingId === undefined) return;
-		selection.unitIds = [];
-		selection.buildingId = undefined;
-		this.deps.onChanged();
+		this.clearSelection();
 	}
 
 	private beginAttackMove(): void {
@@ -343,13 +464,13 @@ export class InputController {
 		this.setMode("attackMove", undefined);
 	}
 
-	private stop(): void {
+	stop(): void {
 		const ids = this.deps.selection.unitIds;
 		if (this.deps.isBlocked() || ids.size() === 0) return;
 		this.deps.send([OP.stop, 0, 0, 0], clampIds(ids));
 	}
 
-	private selectAll(): void {
+	selectAll(): void {
 		const store = this.deps.getStore();
 		if (store === undefined || this.deps.isBlocked()) return;
 		const ids: number[] = [];
@@ -359,15 +480,19 @@ export class InputController {
 		this.selectUnits(ids, false);
 	}
 
-	private groupKey(index: number): void {
+	/** Запомнить текущее выделение как отряд. */
+	saveGroup(index: number): void {
+		if (this.deps.getStore() === undefined || this.deps.isBlocked() || this.groups[index] === undefined) return;
+		const saved: number[] = [];
+		for (const id of this.deps.selection.unitIds) saved.push(id);
+		this.groups[index] = saved;
+		this.deps.onChanged();
+	}
+
+	/** Выбрать отряд; погибшие из него выбывают. */
+	selectGroup(index: number): void {
 		const store = this.deps.getStore();
-		if (store === undefined || this.deps.isBlocked()) return;
-		if (ctrlDown()) {
-			const saved: number[] = [];
-			for (const id of this.deps.selection.unitIds) saved.push(id);
-			this.groups[index] = saved;
-			return;
-		}
+		if (store === undefined || this.deps.isBlocked() || this.groups[index] === undefined) return;
 		const alive: number[] = [];
 		for (const id of this.groups[index]) {
 			const unit = store.units.get(id);
@@ -399,10 +524,15 @@ export class InputController {
 			this.setMode("normal", undefined);
 			return;
 		}
-		const ground = planePoint(UserInputService.GetMouseLocation(), 0);
+		// На ПК призрак под курсором; на таче — там, куда его перетащили.
+		const ground = this.touchScheme ? this.ghostPx : planePoint(UserInputService.GetMouseLocation(), 0);
 		if (ground === undefined) return;
 		const origin = placementOrigin(kind, ground.X, ground.Y);
 		const allowed = canPlaceLocally(store, this.deps.map, kind, origin.col, origin.row) && canAffordBuilding(store, kind);
+		if (allowed !== this.ghostAllowed) {
+			this.ghostAllowed = allowed;
+			this.deps.onChanged();
+		}
 		this.deps.overlays.setGhost(kind, origin.col, origin.row, allowed);
 	}
 }

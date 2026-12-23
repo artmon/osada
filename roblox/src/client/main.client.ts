@@ -26,18 +26,23 @@ import { FxView } from "./fx";
 import { SoundBoard } from "./sound";
 import { enemyNearCastle } from "../shared/fxModel";
 import { FogView } from "./fogView";
-import { makeScreenGui, refreshScales, setClickHandler } from "./gui";
+import { makeScreenGui, refreshScales, setClickHandler, setTouchLayout, uiScale } from "./gui";
 import { Hud } from "./hud";
 import { InputController } from "./input";
 import { Minimap } from "./minimap";
 import { Overlays } from "./overlays";
 import { Screens } from "./screens";
+import { hudMetrics, TOUCH, viewShiftFraction, type HudMetrics } from "../shared/touchModel";
+import { TouchController } from "./touch";
+import { TouchBar } from "./touchBar";
 import { buildTerrain } from "./terrain";
 
 const LocalizationService = game.GetService("LocalizationService");
 const Players = game.GetService("Players");
 const RunService = game.GetService("RunService");
 const StarterGui = game.GetService("StarterGui");
+const GuiService = game.GetService("GuiService");
+const UserInputService = game.GetService("UserInputService");
 const Workspace = game.GetService("Workspace");
 
 const LOG = "[Osada]";
@@ -113,6 +118,20 @@ const strings = STRINGS[locale];
 
 const remotes = waitForRemotes();
 const playerGui = Players.LocalPlayer.WaitForChild("PlayerGui");
+// Игра только в альбомной ориентации (спека §6.4); в файле места то же задано для StarterGui.
+const [orientationOk, orientationError] = pcall(() => {
+	(playerGui as PlayerGui).ScreenOrientation = Enum.ScreenOrientation.LandscapeSensor;
+});
+if (!orientationOk) warn(`[Osada] альбомная ориентация не задана: ${orientationError}`);
+// Стандартных тач-джойстика и кнопки прыжка нет: аватара в игре нет.
+const [touchControlsOk, touchControlsError] = pcall(() => {
+	GuiService.TouchControlsEnabled = false;
+});
+if (!touchControlsOk) warn(`[Osada] штатные тач-кнопки не отключены: ${touchControlsError}`);
+// Слой рамки выделения — под HUD. Координаты камеры (`ViewportSize`, лучи, проекция) идут от
+// угла безопасной зоны устройства, как и у ScreenGui с IgnoreGuiInset: отдельный пересчёт под
+// вырезы экрана не нужен (проверено на эмуляторе телефона в Studio).
+const overlayGui = makeScreenGui("OsadaOverlay", 5, playerGui);
 const hudGui = makeScreenGui("OsadaHud", 10, playerGui);
 const screensGui = makeScreenGui("OsadaScreens", 20, playerGui);
 
@@ -137,17 +156,30 @@ function playing(): boolean {
 	return store !== undefined && store.outcome === OUTCOME_CODE.playing;
 }
 
-const hud: Hud = new Hud(hudGui, strings, {
-	recruit: (unitType, buildingId) => send(recruitArgs(unitType, buildingId), []),
-	cancelRecruit: (slot, buildingId) => send(cancelRecruitArgs(slot, buildingId), []),
-	startPlacement: (kind) => input.startPlacement(kind),
-	demolish: (buildingId) => send([OP.demolish, buildingId, 0, 0], []),
-	surrender: () => {
-		if (playing()) screens.showConfirm(true);
-	},
-});
+/**
+ * Раскладка под палец или под мышь. `PreferredInput` — рекомендованный Roblox признак (он
+ * меняется, когда игрок берётся за другое устройство ввода); в типах roblox-ts его ещё нет.
+ */
+function prefersTouch(): boolean {
+	const [ok, value] = pcall(() => (UserInputService as unknown as { PreferredInput: EnumItem }).PreferredInput);
+	if (ok && value !== undefined) return value === Enum.PreferredInput.Touch;
+	return UserInputService.TouchEnabled && !UserInputService.MouseEnabled;
+}
 
-const minimap = new Minimap(hud.dock, (x, z) => cameraController.focusOn(x, z));
+let hud: Hud;
+let minimap: Minimap;
+let touchBar: TouchBar | undefined;
+let hudVisible = false;
+let hudLayout: HudMetrics = hudMetrics(false);
+let viewShift = 0;
+
+/** Сдвиг точки фокуса камеры под текущие раскладку и размер окна. */
+function applyViewShift(): void {
+	const camera = Workspace.CurrentCamera;
+	const height = camera !== undefined ? camera.ViewportSize.Y : 0;
+	viewShift = viewShiftFraction(hudLayout, uiScale(), height);
+	cameraController.setViewShift(viewShift);
+}
 
 const input: InputController = new InputController(
 	{
@@ -159,12 +191,84 @@ const input: InputController = new InputController(
 		send,
 		isBlocked: () => !playing() || screens.isBlocking(),
 		minimapDragging: () => minimap.isDragging(),
+		fieldCenter: () => {
+			const camera = Workspace.CurrentCamera;
+			if (camera === undefined) return new Vector2(0, 0);
+			return new Vector2(camera.ViewportSize.X / 2, camera.ViewportSize.Y * (0.5 - viewShift));
+		},
 		onChanged: () => {
 			hudDirty = true;
 		},
 	},
-	hudGui,
+	overlayGui,
 );
+
+/** Собрать HUD под раскладку; при смене устройства ввода он пересоздаётся целиком. */
+function buildHud(touch: boolean): void {
+	if (minimap !== undefined) minimap.destroy();
+	if (hud !== undefined) hud.destroy();
+	setTouchLayout(touch);
+	const metrics = hudMetrics(touch);
+	hudLayout = metrics;
+	applyViewShift();
+	hud = new Hud(
+		hudGui,
+		strings,
+		{
+			recruit: (unitType, buildingId) => send(recruitArgs(unitType, buildingId), []),
+			cancelRecruit: (slot, buildingId) => send(cancelRecruitArgs(slot, buildingId), []),
+			startPlacement: (kind) => input.startPlacement(kind),
+			demolish: (buildingId) => send([OP.demolish, buildingId, 0, 0], []),
+			surrender: () => {
+				if (playing()) screens.showConfirm(true);
+			},
+		},
+		metrics,
+	);
+	minimap = new Minimap(hud.dock, (x, z) => cameraController.focusOn(x, z));
+	touchBar = touch
+		? new TouchBar(hud.dock, hud.panelLeft, metrics, strings, {
+				attackMove: () => input.toggleAttackMove(),
+				stop: () => input.stop(),
+				deselect: () => input.clearSelection(),
+				selectAll: () => input.selectAll(),
+				selectGroup: (index) => input.selectGroup(index),
+				saveGroup: (index) => input.saveGroup(index),
+				zoom: (steps) => cameraController.zoomBy(steps),
+				confirmPlacement: () => input.confirmPlacement(),
+				cancelMode: () => input.cancelMode(),
+			})
+		: undefined;
+	hud.setVisible(hudVisible);
+	const camera = Workspace.CurrentCamera;
+	if (camera !== undefined) screens.layout(camera.ViewportSize.Y, uiScale());
+	input.setTouchScheme(touch);
+	cameraController.setTouchScheme(touch);
+	hudDirty = true;
+	// Туман и постройки на новой миникарте появятся со следующим пересчётом тумана.
+	fogTimerSec = 0;
+	print(`${LOG} раскладка: ${touch ? "тач" : "мышь и клавиатура"}`);
+}
+
+let touchScheme = prefersTouch();
+buildHud(touchScheme);
+const [preferredOk, preferredError] = pcall(() => {
+	(UserInputService as unknown as Instance).GetPropertyChangedSignal("PreferredInput" as never).Connect(() => {
+		const touch = prefersTouch();
+		if (touch === touchScheme) return;
+		touchScheme = touch;
+		buildHud(touch);
+	});
+});
+if (!preferredOk) warn(`[Osada] смена раскладки на лету недоступна: ${preferredError}`);
+
+const touchInput = new TouchController({
+	input,
+	camera: cameraController,
+	isBlocked: () => !playing() || screens.isBlocking(),
+});
+
+const groupSizes: number[] = [];
 
 screens.showMenu(true);
 
@@ -200,6 +304,7 @@ remotes.state.OnClientEvent.Connect((...args: unknown[]) => {
 		screens.showHelp(false);
 		screens.showConfirm(false);
 		screens.showOutcome(undefined);
+		hudVisible = true;
 		hud.setVisible(true);
 		const focus = castleFocus(owner);
 		cameraController.focusOn(focus.X, focus.Y);
@@ -285,6 +390,8 @@ RunService.RenderStepped.Connect((dt) => {
 		lastViewport = camera.ViewportSize;
 		refreshScales();
 		hud.layoutTop();
+		screens.layout(lastViewport.Y, uiScale());
+		applyViewShift();
 	}
 
 	const now = os.clock();
@@ -297,6 +404,7 @@ RunService.RenderStepped.Connect((dt) => {
 	const grid = fog;
 	const [ok, err] = pcall(() => {
 		input.update();
+		touchInput.update();
 		overlays.update(current, selection, now, dt);
 		if (current === undefined || grid === undefined) return;
 
@@ -324,6 +432,17 @@ RunService.RenderStepped.Connect((dt) => {
 			hudDirty = false;
 			hudTimerSec = HUD_INTERVAL_SEC;
 			hud.update(current, selection, input.mode);
+			if (touchBar !== undefined) {
+				for (let i = 0; i < TOUCH.groupCount; i++) groupSizes[i] = input.groupSize(i);
+				touchBar.update({
+					mode: input.mode,
+					hasUnits: selection.unitIds.size() > 0,
+					hasSelection: selection.unitIds.size() > 0 || selection.buildingId !== undefined,
+					hasArmy: current.army > 0,
+					canPlace: input.canConfirmPlacement(),
+					groupSizes,
+				});
+			}
 			if (current.outcome !== OUTCOME_CODE.playing) {
 				// Итог показывается один раз; пока он открыт, статистика дообновляется.
 				if (!outcomeShown) {

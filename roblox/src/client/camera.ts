@@ -6,6 +6,7 @@ import {
 	cameraHeight,
 	createCameraState,
 	panCamera,
+	scaleCameraDistance,
 	VIEW,
 	zoomCamera,
 	type CameraState,
@@ -20,6 +21,10 @@ export class CameraController {
 	private lastX = 0;
 	private lastY = 0;
 	private windowFocused = true;
+	/** Тач-раскладка: панорамы краем экрана нет — «курсор» там остаётся после касания. */
+	private touchScheme = false;
+	/** Точка фокуса показывается выше середины экрана на эту долю его высоты (низ закрыт HUD). */
+	private viewShift = 0;
 
 	constructor(focusX: number, focusZ: number) {
 		this.state = createCameraState(focusX, focusZ);
@@ -65,8 +70,26 @@ export class CameraController {
 		panCamera(this.state, 0, 0);
 	}
 
-	/** Карта «тянется» за курсором: сдвиг фокуса противоположен движению мыши. */
-	private dragBy(dxPx: number, dyPx: number): void {
+	setTouchScheme(touch: boolean): void {
+		this.touchScheme = touch;
+	}
+
+	setViewShift(fraction: number): void {
+		this.viewShift = fraction;
+	}
+
+	/** Зум кнопками: `steps` > 0 — приблизить, в делениях колеса. */
+	zoomBy(steps: number): void {
+		zoomCamera(this.state, steps);
+	}
+
+	/** Щипок: во сколько раз изменилось расстояние между пальцами. */
+	pinchBy(scale: number): void {
+		if (scale > 0) scaleCameraDistance(this.state, 1 / scale);
+	}
+
+	/** Карта «тянется» за курсором или пальцем: сдвиг фокуса противоположен движению. */
+	dragBy(dxPx: number, dyPx: number): void {
 		const camera = Workspace.CurrentCamera;
 		if (camera === undefined) return;
 		const viewportHeight = math.max(1, camera.ViewportSize.Y);
@@ -95,7 +118,7 @@ export class CameraController {
 			if ((letters && UserInputService.IsKeyDown(Enum.KeyCode.W)) || UserInputService.IsKeyDown(Enum.KeyCode.Up)) dirZ -= 1;
 			if ((letters && UserInputService.IsKeyDown(Enum.KeyCode.S)) || UserInputService.IsKeyDown(Enum.KeyCode.Down)) dirZ += 1;
 
-			if (!this.dragging) {
+			if (!this.dragging && !this.touchScheme) {
 				const mouse = UserInputService.GetMouseLocation();
 				const viewport = camera.ViewportSize;
 				const inside = mouse.X >= 0 && mouse.Y >= 0 && mouse.X <= viewport.X && mouse.Y <= viewport.Y;
@@ -113,11 +136,15 @@ export class CameraController {
 		}
 
 		const focus = new Vector3(this.state.focusX, 0, this.state.focusZ);
-		const position = focus.add(new Vector3(0, cameraHeight(this.state), cameraBack(this.state)));
+		// Камера смотрит в точку «ниже» фокуса: сам фокус поднимается к середине свободного поля.
+		const groundPerScreen =
+			(2 * this.state.distance * math.tan(math.rad(VIEW.fieldOfViewDeg) / 2)) / VIEW.tiltSin;
+		const target = focus.add(new Vector3(0, 0, this.viewShift * groundPerScreen));
+		const position = target.add(new Vector3(0, cameraHeight(this.state), cameraBack(this.state)));
 		// Стандартные скрипты камеры могут вернуть свой режим — держим Scriptable каждый кадр.
 		camera.CameraType = Enum.CameraType.Scriptable;
 		camera.FieldOfView = VIEW.fieldOfViewDeg;
-		camera.CFrame = CFrame.lookAt(position, focus);
+		camera.CFrame = CFrame.lookAt(position, target);
 		camera.Focus = new CFrame(focus);
 	}
 }

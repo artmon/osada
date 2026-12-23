@@ -1,6 +1,8 @@
 // Общие кирпичики интерфейса в стиле «тёмное дерево» (спека §6.5): панели, подписи, кнопки.
 // Панели масштабируются целиком через UIScale — раскладка задаётся в пикселях для высоты 900.
 
+import { HUD_LAYOUT, hudScale } from "../shared/touchModel";
+
 const Workspace = game.GetService("Workspace");
 
 export const THEME = {
@@ -20,24 +22,38 @@ export const THEME = {
 	enemy: Color3.fromRGB(214, 70, 58),
 } as const;
 
-const REFERENCE_HEIGHT = 900;
-const scales: UIScale[] = [];
+let scales: UIScale[] = [];
+let touchLayout = false;
 
-function currentScale(): number {
+/** Текущий общий масштаб интерфейса: позиции панелей на экране считаются с его учётом. */
+export function uiScale(): number {
 	const camera = Workspace.CurrentCamera;
-	const height = camera !== undefined ? camera.ViewportSize.Y : REFERENCE_HEIGHT;
-	return math.clamp(height / REFERENCE_HEIGHT, 0.6, 1.6);
+	const height = camera !== undefined ? camera.ViewportSize.Y : HUD_LAYOUT.referenceHeight;
+	return hudScale(height, touchLayout);
+}
+
+/** Тач-раскладка масштабируется не мельче, чем позволяют кнопки 44 pt. */
+export function setTouchLayout(touch: boolean): void {
+	touchLayout = touch;
+	refreshScales();
 }
 
 /** Пересчитать масштаб всех панелей под текущий размер окна. */
 export function refreshScales(): void {
-	const scale = currentScale();
-	for (const item of scales) item.Scale = scale;
+	const scale = uiScale();
+	// HUD пересоздаётся при смене раскладки: масштабы удалённых панелей выбрасываются.
+	const alive: UIScale[] = [];
+	for (const item of scales) {
+		if (item.Parent === undefined) continue;
+		item.Scale = scale;
+		alive.push(item);
+	}
+	scales = alive;
 }
 
 function addScale(target: GuiObject): void {
 	const scale = new Instance("UIScale");
-	scale.Scale = currentScale();
+	scale.Scale = uiScale();
 	scale.Parent = target;
 	scales.push(scale);
 }

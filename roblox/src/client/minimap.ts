@@ -4,6 +4,7 @@
 import { MAP_LAYOUT, WORLD } from "game/constants";
 import { FOG_STATE, fogStateAt, type FogGrid } from "game/fog";
 import { MAP_STUDS } from "../shared/cameraMath";
+import { HUD_LAYOUT } from "../shared/touchModel";
 import { unitDrawX, unitDrawY, type ClientStore } from "../shared/clientState";
 import { VEIN_CODE, veinCode } from "../shared/protocol";
 import { makeFrame, makePanel, THEME } from "./gui";
@@ -12,14 +13,14 @@ import { PALETTE } from "./parts";
 const UserInputService = game.GetService("UserInputService");
 
 /** Пикселей раскладки на клетку карты. */
-const PX = 1.8;
+const PX = HUD_LAYOUT.minimapPxPerTile;
 const WIDTH = WORLD.cols * PX;
 const HEIGHT = WORLD.rows * PX;
 /** Сторона клетки грубого тумана в клетках карты. */
 const FOG_CELL = 4;
 const FOG_COLS = WORLD.cols / FOG_CELL;
 const FOG_ROWS = WORLD.rows / FOG_CELL;
-const PAD = 6;
+const PAD = HUD_LAYOUT.minimapPad;
 
 function scaleRect(col: number, row: number, cols: number, rows: number): [UDim2, UDim2] {
 	return [
@@ -40,6 +41,9 @@ export class Minimap {
 	private unitsLayer: Frame;
 	private viewFrame: Frame;
 	private dragging = false;
+	/** Палец, который ведёт по миникарте (тач). */
+	private touch: InputObject | undefined;
+	private connections: RBXScriptConnection[] = [];
 
 	constructor(parent: Instance, onFocus: (xStuds: number, zStuds: number) => void) {
 		// Стоит в левом нижнем углу дока HUD и масштабируется вместе с ним.
@@ -130,16 +134,36 @@ export class Minimap {
 			onFocus(fx * MAP_STUDS.width, fy * MAP_STUDS.depth);
 		};
 		area.InputBegan.Connect((input) => {
+			if (input.UserInputType === Enum.UserInputType.Touch) {
+				this.touch = input;
+				focusAt(input.Position);
+				return;
+			}
 			if (input.UserInputType !== Enum.UserInputType.MouseButton1) return;
 			this.dragging = true;
 			focusAt(input.Position);
 		});
-		UserInputService.InputEnded.Connect((input) => {
-			if (input.UserInputType === Enum.UserInputType.MouseButton1) this.dragging = false;
-		});
-		UserInputService.InputChanged.Connect((input) => {
-			if (this.dragging && input.UserInputType === Enum.UserInputType.MouseMovement) focusAt(input.Position);
-		});
+		this.connections.push(
+			UserInputService.InputEnded.Connect((input) => {
+				if (input.UserInputType === Enum.UserInputType.MouseButton1) this.dragging = false;
+				else if (input === this.touch) this.touch = undefined;
+			}),
+		);
+		this.connections.push(
+			UserInputService.InputChanged.Connect((input) => {
+				if (this.dragging && input.UserInputType === Enum.UserInputType.MouseMovement) focusAt(input.Position);
+				else if (input === this.touch) focusAt(input.Position);
+			}),
+		);
+	}
+
+	/** HUD пересоздаётся при смене раскладки: подписки на общий ввод снимаются. */
+	destroy(): void {
+		for (const connection of this.connections) connection.Disconnect();
+		this.connections.clear();
+		this.dragging = false;
+		this.touch = undefined;
+		this.panel.Destroy();
 	}
 
 	/** Идёт ли протяжка по миникарте: рамку выделения в мире в это время не начинать. */
@@ -239,5 +263,3 @@ export class Minimap {
 		this.viewFrame.Size = new UDim2(math.max(0.01, x1 - x0), 0, math.max(0.01, y1 - y0), 0);
 	}
 }
-
-export const MINIMAP_SIZE = { width: WIDTH + PAD * 2, height: HEIGHT + PAD * 2 } as const;

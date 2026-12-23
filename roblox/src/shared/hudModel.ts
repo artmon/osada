@@ -62,19 +62,23 @@ export function pruneSelection(store: ClientStore, selection: UiSelection): bool
   return changed;
 }
 
-/** Ближайший к точке юнит нужной стороны, в силуэт которого попал клик (пиксели мира). */
+/**
+ * Ближайший к точке юнит нужной стороны, в силуэт которого попал клик (пиксели мира).
+ * `slopPx` — допуск «под палец» на тач-экране: настолько клик может промахнуться мимо силуэта.
+ */
 export function pickUnitAt(
   store: ClientStore,
   xPx: number,
   yPx: number,
   nowSec: number,
   own: boolean,
+  slopPx = 0,
 ): ClientUnit | undefined {
   let best: ClientUnit | undefined = undefined;
   let bestDist = 0;
   for (const [, unit] of store.units) {
     if ((unit.owner === store.owner) !== own) continue;
-    const radius = UNITS[unit.type].radiusTiles * TILE * SELECTION.clickRadiusScale;
+    const radius = UNITS[unit.type].radiusTiles * TILE * SELECTION.clickRadiusScale + slopPx;
     const dist = hypot(unitDrawX(unit, nowSec) - xPx, unitDrawY(unit, nowSec) - yPx);
     if (dist > radius) continue;
     // При равном расстоянии — меньший id: результат не зависит от порядка обхода Map.
@@ -156,12 +160,13 @@ export function resolvePrimaryClick(
   bodyYPx: number,
   nowSec: number,
   shift: boolean,
+  slopPx = 0,
 ): ClickAction {
-  const own = pickUnitAt(store, bodyXPx, bodyYPx, nowSec, true);
+  const own = pickUnitAt(store, bodyXPx, bodyYPx, nowSec, true, slopPx);
   if (own !== undefined) return { kind: 'selectUnit', unitId: own.id, additive: shift };
 
   const canOrder = !shift && len(selection.unitIds) > 0;
-  const enemy = pickUnitAt(store, bodyXPx, bodyYPx, nowSec, false);
+  const enemy = pickUnitAt(store, bodyXPx, bodyYPx, nowSec, false, slopPx);
   if (enemy !== undefined && canOrder) return { kind: 'attack', targetId: enemy.id };
 
   const col = floor(xPx / TILE);

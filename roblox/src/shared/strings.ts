@@ -4,6 +4,7 @@
 import { BUILDINGS, COMBAT, ECONOMY, PRODUCTION, SELECTION, UNITS } from 'game/constants';
 import type { BuildingKind, UnitType } from 'game/types';
 import type { UnitStateKey } from './hudModel';
+import { TOUCH } from './touchModel';
 
 export type Locale = 'ru' | 'en';
 
@@ -48,6 +49,16 @@ export interface Strings {
   hintAttackMove: string;
   hintPlacement: string;
   hintBuilding: string;
+  hintTouchDefault: string;
+  hintTouchAttackMove: string;
+  hintTouchPlacement: string;
+  hintTouchBuilding: string;
+  touchAttack: string;
+  touchStop: string;
+  touchDeselect: string;
+  touchAll: string;
+  touchPlace: string;
+  touchCancel: string;
   goldShort: string;
   secShort: string;
   hp: string;
@@ -96,6 +107,16 @@ const RU: Strings = {
   hintAttackMove: 'Атака-движение: укажите точку (ЛКМ) · ПКМ — отмена',
   hintPlacement: 'Выберите место постройки (ЛКМ) · ПКМ — отмена',
   hintBuilding: 'Щелчок по заказу в очереди отменяет его и возвращает золото',
+  hintTouchDefault: 'Тап — выбрать или приказ · долгое нажатие и протяжка — рамка · два пальца — зум',
+  hintTouchAttackMove: 'Атака-движение: тапните точку · «Атака» ещё раз — отмена',
+  hintTouchPlacement: 'Перетащите постройку на место и нажмите «Поставить»',
+  hintTouchBuilding: 'Тап по заказу в очереди отменяет его и возвращает золото',
+  touchAttack: 'Атака',
+  touchStop: 'Стоп',
+  touchDeselect: 'Снять',
+  touchAll: 'Все',
+  touchPlace: 'Поставить',
+  touchCancel: 'Отмена',
   goldShort: 'зол.',
   secShort: 'с',
   hp: 'HP',
@@ -168,6 +189,18 @@ const RU: Strings = {
           'Левый щелчок по недостроенному зданию отправляет выделенных строителей достраивать.',
       ],
     },
+    {
+      title: 'Управление на телефоне',
+      lines: [
+        'Тап по своему юниту или постройке — выбрать. Тап по земле — идти, по врагу — атаковать.',
+        'Долгое нажатие и протяжка — рамка выделения. Кнопка «Все» выбирает всю армию, «Снять» снимает выделение.',
+        'Кнопка «Атака», затем тап — идти и атаковать всех по пути. «Стоп» — остановиться.',
+        `Кнопки 1–${TOUCH.groupCount}: тап — выбрать отряд, долгое нажатие — запомнить в него выделенных.`,
+        'Камера: протяжка одним пальцем, щипок или кнопки «+» и «−» — приближение, тап по миникарте.',
+        'Строитель: кнопка постройки внизу, перетащите постройку на место и нажмите «Поставить». ' +
+          'Тап по недостроенному зданию отправляет выделенных строителей достраивать.',
+      ],
+    },
   ],
 };
 
@@ -207,6 +240,16 @@ const EN: Strings = {
   hintAttackMove: 'Attack-move: pick a point (LMB) · RMB — cancel',
   hintPlacement: 'Pick a place for the building (LMB) · RMB — cancel',
   hintBuilding: 'Click a queued order to cancel it and get the gold back',
+  hintTouchDefault: 'Tap — select or order · long press and drag — box · two fingers — zoom',
+  hintTouchAttackMove: 'Attack-move: tap a point · tap “Attack” again to cancel',
+  hintTouchPlacement: 'Drag the building into place and tap “Place”',
+  hintTouchBuilding: 'Tap a queued order to cancel it and get the gold back',
+  touchAttack: 'Attack',
+  touchStop: 'Stop',
+  touchDeselect: 'Clear',
+  touchAll: 'All',
+  touchPlace: 'Place',
+  touchCancel: 'Cancel',
   goldShort: 'gold',
   secShort: 's',
   hp: 'HP',
@@ -277,6 +320,18 @@ const EN: Strings = {
         'Camera: WASD or arrows, screen edge, hold the right button, wheel to zoom, click the minimap.',
         'Builder: press a building button at the bottom, then left-click the spot. ' +
           'Left-click an unfinished building to send the selected builders to finish it.',
+      ],
+    },
+    {
+      title: 'Touch controls',
+      lines: [
+        'Tap your unit or building to select it. Tap the ground to move, an enemy to attack.',
+        'Long press and drag to box-select. “All” selects the whole army, “Clear” clears the selection.',
+        'Tap “Attack”, then tap a point — move and attack everything on the way. “Stop” — stop.',
+        `Buttons 1–${TOUCH.groupCount}: tap selects a squad, long press saves the selected units into it.`,
+        'Camera: drag with one finger, pinch or use “+” and “−” to zoom, tap the minimap.',
+        'Builder: press a building button at the bottom, drag the building into place and tap “Place”. ' +
+          'Tap an unfinished building to send the selected builders to finish it.',
       ],
     },
   ],
