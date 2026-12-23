@@ -12,7 +12,7 @@ import { Renderer } from '../render/renderer';
  * Dev-страница `arena.html`: бой 60 × 60 юнитов настоящим рендерером — проверка
  * анимаций и замер fps (спека `.claude/grafika-i-animatsii.md` §5). В сборку игры не входит.
  * Параметры адреса: `?zoom=2` — зум камеры, `?per=60` — юнитов на сторону,
- * `?base=1` — камера на базе игрока, `?hurt=1` — постройки игрока повреждены (трещины, дым, огонь).
+ * `?at=40,24` — клетка строя игрока, `?base=1` — камера на базе игрока, `?hurt=1` — постройки игрока повреждены (трещины, дым, огонь).
  */
 
 const ARMY: readonly UnitType[] = [
@@ -28,8 +28,8 @@ const ARMY: readonly UnitType[] = [
   'siege',
 ];
 /** Левый верхний угол строя игрока и противника (клетки), строй — 6 колонок. */
-const PLAYER_ORIGIN = { col: 18, row: 48 };
-const AI_ORIGIN = { col: 34, row: 48 };
+const DEFAULT_ORIGIN = { col: 18, row: 48 };
+const ARMY_GAP_TILES = 16;
 const FORMATION_COLS = 6;
 const RESTART_DELAY_SEC = 2;
 
@@ -37,6 +37,16 @@ const params = new URLSearchParams(window.location.search);
 const perSide = Math.max(1, Math.min(200, Number(params.get('per')) || 60));
 const zoomParam = Number(params.get('zoom')) || CAMERA.defaultZoom;
 const focusBase = params.get('base') === '1';
+/** `?at=col,row` — куда поставить строй игрока (противник — правее): посмотреть нужное место карты. */
+function parseOrigin(value: string | null): { col: number; row: number } {
+  const parts = (value ?? '').split(',').map(Number);
+  if (parts.length === 2 && Number.isFinite(parts[0]) && Number.isFinite(parts[1])) {
+    return { col: Math.floor(parts[0]), row: Math.floor(parts[1]) };
+  }
+  return DEFAULT_ORIGIN;
+}
+const PLAYER_ORIGIN = parseOrigin(params.get('at'));
+const AI_ORIGIN = { col: PLAYER_ORIGIN.col + ARMY_GAP_TILES, row: PLAYER_ORIGIN.row };
 const hurtBuildings = params.get('hurt') === '1';
 
 function requireCanvas(): { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D } {

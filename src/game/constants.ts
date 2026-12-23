@@ -53,9 +53,6 @@ export const RENDER = {
   hpLowRatio: 0.25,
   selectionRectFill: 'rgba(255, 255, 255, 0.08)',
   selectionRectLinePx: 1,
-  veinHalfSizePx: 12,
-  veinPulseHz: 1.5,
-  veinPulseAmplitude: 0.15,
   /** Длительность затухания погибшего юнита/постройки, сек (спека §11, этап 10: падение фигурки). */
   deathFadeSec: 0.4,
   buildingHpBarWidthPx: 40,
@@ -82,7 +79,7 @@ export const RENDER = {
 export const COLORS = {
   outside: '#14110c',
   border: '#0b0906',
-  grid: 'rgba(0, 0, 0, 0.12)',
+  grid: 'rgba(0, 0, 0, 0.06)',
   hint: 'rgba(255, 255, 255, 0.85)',
   selection: '#ffffff',
   teams: {
@@ -99,19 +96,31 @@ export const COLORS = {
   vein: '#eab308',
   veinDark: '#a16207',
   terrain: {
-    plain: '#3d5a2c',
-    plainAlt: '#425f2f',
-    plainDry: '#4a6132',
-    forest: '#22381c',
-    forestAlt: '#27411f',
-    canopy: '#2f5727',
-    canopyLight: '#3c6b30',
-    water: '#274a73',
-    waterAlt: '#2d5481',
-    waterWave: '#3d6a9c',
-    bridge: '#8a6a3f',
-    bridgePlank: '#6b4f2c',
-    bridgeRail: '#4a3520',
+    plain: '#6aa349',
+    plainAlt: '#669f45',
+    plainDry: '#71a84d',
+    plainPatchLight: '#8fc05a',
+    plainPatchDark: '#4f8736',
+    tuft: '#3f7a2c',
+    flowers: ['#f6f1dc', '#f4cf4a', '#e98bb0', '#b79bf0'],
+    stone: '#9a9a94',
+    stoneDark: '#6d6d68',
+    forest: '#3f7030',
+    forestAlt: '#39672b',
+    trunk: '#70472a',
+    canopy: '#2f7a34',
+    canopyLight: '#49a045',
+    canopyDark: '#1f5a2a',
+    water: '#3f8fd0',
+    waterAlt: '#3987c8',
+    waterWave: '#9fd4f4',
+    waterDeep: '#2c6fb0',
+    shore: '#e3d39b',
+    shoreFoam: '#e8f6fb',
+    bridge: '#b28350',
+    bridgePlank: '#8a5f36',
+    bridgeRail: '#5e3d20',
+    outline: '#2a1d14',
   },
 } as const;
 
@@ -217,6 +226,41 @@ export const SPRITES = {
     rockDark: '#57534e',
     gold: '#f2c230',
   },
+} as const;
+
+/**
+ * Оформление местности в пререндере (этап 10.3): только визуал. Доли — вероятность
+ * появления детали на клетке (детерминированно от хэша клетки), размеры — px мира.
+ */
+export const TERRAIN_ART = {
+  /** Крупные светлые/тёмные пятна травы: шаг сетки пятен (клеток), радиус и прозрачность. */
+  patchStepTiles: 5,
+  patchRadiusPx: 110,
+  patchAlpha: 0.16,
+  tuftChance: 0.34,
+  flowerChance: 0.1,
+  stoneChance: 0.035,
+  /** Ширина песчаной кромки и пены у берега. */
+  shorePx: 6,
+  foamPx: 2,
+  waveChance: 0.6,
+  /** Дерево: радиус кроны и высота ствола; второе дерево на клетке — с этой вероятностью. */
+  treeCanopyPx: 11,
+  treeTrunkPx: 7,
+  secondTreeChance: 0.45,
+  bridgePlankPx: 8,
+  bridgeRailPx: 4,
+  outlinePx: 1,
+  /** Жила: размер рисунка (px мира), частота и размах блеска, кольцо владельца. */
+  veinSizePx: 15,
+  veinSparkleHz: 0.9,
+  veinSparklePx: 4.5,
+  veinRingPx: 2,
+  veinGold: '#f2c230',
+  veinGoldLight: '#fff1a8',
+  veinGoldDark: '#b7791a',
+  veinRock: '#7c7770',
+  veinRockDark: '#57534e',
 } as const;
 
 // Террейн: значения пишутся в массив карты.

@@ -1,5 +1,5 @@
 import type { Camera } from '../camera/camera';
-import { COLORS, COMBAT, RENDER, WORLD } from '../game/constants';
+import { COLORS, COMBAT, RENDER, TERRAIN_ART, WORLD } from '../game/constants';
 import {
   FOG_STATE,
   fogStateAt,
@@ -16,6 +16,7 @@ import { FogLayer } from './fogLayer';
 import { HudLayer } from './hud';
 import { MapLayer } from './mapLayer';
 import { MinimapLayer } from './minimapLayer';
+import { drawVeinSprite } from './sprites/veinSprite';
 import { UnitsLayer } from './unitsLayer';
 
 const TILE = WORLD.tileSize;
@@ -192,30 +193,21 @@ export class Renderer {
     if (state === FOG_STATE.Unknown) return;
     const cxWorld = (vein.col + 0.5) * TILE;
     const cyWorld = (vein.row + 0.5) * TILE;
-    const half = RENDER.veinHalfSizePx * zoom;
+    // Запас отсечения — рисунок вместе с кольцом владельца.
+    const size = TERRAIN_ART.veinSizePx * 1.02 + TERRAIN_ART.veinRingPx;
     if (
-      cxWorld + RENDER.veinHalfSizePx < visible.x ||
-      cxWorld - RENDER.veinHalfSizePx > visible.x + visible.width ||
-      cyWorld + RENDER.veinHalfSizePx < visible.y ||
-      cyWorld - RENDER.veinHalfSizePx > visible.y + visible.height
+      cxWorld + size < visible.x ||
+      cxWorld - size > visible.x + visible.width ||
+      cyWorld + size < visible.y ||
+      cyWorld - size * 1.5 > visible.y + visible.height
     ) {
       return;
     }
-    const cx = camera.screenX(cxWorld);
-    const cy = camera.screenY(cyWorld);
-    const pulse = 1 + Math.sin(timeSec * Math.PI * 2 * RENDER.veinPulseHz) * RENDER.veinPulseAmplitude;
-    const size = half * pulse;
-    ctx.beginPath();
-    ctx.moveTo(cx, cy - size);
-    ctx.lineTo(cx + size, cy);
-    ctx.lineTo(cx, cy + size);
-    ctx.lineTo(cx - size, cy);
-    ctx.closePath();
-    ctx.fillStyle =
-      state === FOG_STATE.Visible && vein.controller ? COLORS.teams[vein.controller] : COLORS.vein;
-    ctx.fill();
-    ctx.lineWidth = 1.5 * zoom;
-    ctx.strokeStyle = COLORS.veinDark;
-    ctx.stroke();
+    const controller = state === FOG_STATE.Visible ? vein.controller : null;
+    ctx.save();
+    ctx.translate(camera.screenX(cxWorld), camera.screenY(cyWorld));
+    ctx.scale(zoom, zoom);
+    drawVeinSprite(ctx, controller ? COLORS.teams[controller] : null, timeSec, vein.col * 7 + vein.row * 13);
+    ctx.restore();
   }
 }
