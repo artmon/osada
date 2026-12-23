@@ -21,7 +21,7 @@ describe('Экономика', () => {
     const world = emptyWorld();
     expect(world.gold).toEqual({ player: ECONOMY.startingGold, ai: ECONOMY.startingGold });
     expect(world.incomePerSec).toEqual({ player: ECONOMY.castleIncomePerSec, ai: ECONOMY.castleIncomePerSec });
-    expect(world.veins.every((v) => v.controller === null)).toBe(true);
+    expect(world.veins.every((v) => v.controller === undefined)).toBe(true);
   });
 
   it('замок приносит золото по ставке ECONOMY.castleIncomePerSec обоим игрокам', () => {
@@ -54,7 +54,7 @@ describe('Экономика', () => {
 
     unit.y += 0.01;
     recomputeControl(world);
-    expect(world.veins[0].controller).toBeNull();
+    expect(world.veins[0].controller).toBeUndefined();
     expect(world.incomePerSec.player).toBe(ECONOMY.castleIncomePerSec);
   });
 
@@ -64,7 +64,7 @@ describe('Экономика', () => {
     spawnUnit(world, 'ai', 'infantry', VEIN.col + 1, VEIN.row);
     recomputeControl(world);
 
-    expect(world.veins[0].controller).toBeNull();
+    expect(world.veins[0].controller).toBeUndefined();
     expect(world.incomePerSec).toEqual({
       player: ECONOMY.castleIncomePerSec,
       ai: ECONOMY.castleIncomePerSec,
@@ -90,7 +90,7 @@ describe('Экономика', () => {
 
     unit.x = (VEIN.col + 10) * WORLD.tileSize;
     recomputeControl(world);
-    expect(world.veins[0].controller).toBeNull();
+    expect(world.veins[0].controller).toBeUndefined();
     expect(world.incomePerSec.player).toBe(ECONOMY.castleIncomePerSec);
   });
 
@@ -99,7 +99,7 @@ describe('Экономика', () => {
     spawnUnit(world, 'player', 'infantry', VEIN.col, VEIN.row + 1);
     // До первого пересчёта (0.5 с) жила ещё нейтральна.
     updateEconomy(world, 0.25);
-    expect(world.veins[0].controller).toBeNull();
+    expect(world.veins[0].controller).toBeUndefined();
     updateEconomy(world, 0.25);
     expect(world.veins[0].controller).toBe('player');
   });
@@ -117,6 +117,6 @@ describe('Экономика', () => {
     const unit = spawnUnit(world, 'player', 'infantry', VEIN.col, VEIN.row + 1);
     unit.hp = 0;
     recomputeControl(world);
-    expect(world.veins[0].controller).toBeNull();
+    expect(world.veins[0].controller).toBeUndefined();
   });
 });

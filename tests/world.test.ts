@@ -76,7 +76,7 @@ describe('Начальный мир', () => {
     const world = createWorld(createMap());
     expect(world.units).toHaveLength(0);
     for (const vein of world.veins) {
-      expect(vein.controller).toBeNull();
+      expect(vein.controller).toBeUndefined();
     }
     expect(world.gold.player).toBe(ECONOMY.startingGold);
     expect(world.gold.ai).toBe(ECONOMY.startingGold);
@@ -94,7 +94,7 @@ describe('Приказы мира', () => {
     world.units.length = 0;
     world.veins.length = 0;
     for (const vein of MAP_LAYOUT.veins) {
-      world.veins.push({ id: world.nextId++, col: vein.col, row: vein.row, controller: null });
+      world.veins.push({ id: world.nextId++, col: vein.col, row: vein.row, controller: undefined });
     }
     return world;
   }
@@ -113,8 +113,8 @@ describe('Приказы мира', () => {
       row: 20,
     });
     expect(own.destination).toEqual({ col: 25, row: 20 });
-    expect(enemy.destination).toBeNull();
-    expect(otherOwn.destination).toBeNull();
+    expect(enemy.destination).toBeUndefined();
+    expect(otherOwn.destination).toBeUndefined();
   });
 
   it('stop снимает цель только у своих юнитов', () => {
@@ -125,7 +125,7 @@ describe('Приказы мира', () => {
     enemy.destination = { col: 35, row: 20 };
 
     applyCommand(world, { type: 'stop', player: 'player', unitIds: [own.id, enemy.id] });
-    expect(own.destination).toBeNull();
+    expect(own.destination).toBeUndefined();
     expect(enemy.destination).toEqual({ col: 35, row: 20 });
   });
 
@@ -135,14 +135,14 @@ describe('Приказы мира', () => {
 
     applyCommand(world, { type: 'move', player: 'player', unitIds: [unit.id], col: -1, row: 20 });
     applyCommand(world, { type: 'move', player: 'player', unitIds: [unit.id], col: 20, row: WORLD.rows });
-    expect(unit.destination).toBeNull();
+    expect(unit.destination).toBeUndefined();
 
     const vein = world.veins[0];
     applyCommand(world, { type: 'move', player: 'player', unitIds: [unit.id], col: vein.col, row: vein.row });
-    expect(unit.destination).toBeNull();
+    expect(unit.destination).toBeUndefined();
 
     applyCommand(world, { type: 'move', player: 'player', unitIds: [], col: 25, row: 20 });
-    expect(unit.destination).toBeNull();
+    expect(unit.destination).toBeUndefined();
   });
 
   it('цель на своей постройке заменяется ближайшей проходимой клеткой', () => {
@@ -158,7 +158,7 @@ describe('Приказы мира', () => {
       row: castle.row,
     });
     const destination = unit.destination;
-    expect(destination).not.toBeNull();
+    expect(destination).not.toBeUndefined();
     if (!destination) return;
     expect(isWalkable(world.map, destination.col, destination.row, world.blockedTiles)).toBe(true);
     expect(destination).toEqual({ col: MAP_LAYOUT.bases.player.gate.col, row: MAP_LAYOUT.bases.player.gate.row });
@@ -170,7 +170,7 @@ describe('Приказы мира', () => {
 
     applyCommand(world, { type: 'move', player: 'player', unitIds: [unit.id], col: MAP_LAYOUT.river.col, row: 30 });
     const riverTarget = unit.destination;
-    expect(riverTarget).not.toBeNull();
+    expect(riverTarget).not.toBeUndefined();
     if (!riverTarget) return;
     expect(isWalkable(world.map, riverTarget.col, riverTarget.row, world.blockedTiles)).toBe(true);
 
@@ -183,7 +183,7 @@ describe('Приказы мира', () => {
       row: forest.row + 1,
     });
     const forestTarget = unit.destination;
-    expect(forestTarget).not.toBeNull();
+    expect(forestTarget).not.toBeUndefined();
     if (!forestTarget) return;
     expect(isWalkable(world.map, forestTarget.col, forestTarget.row, world.blockedTiles)).toBe(true);
   });
@@ -195,16 +195,16 @@ describe('Кэш flow field', () => {
     const cache = new FlowFieldCache(map, PATHFINDING.flowFieldCacheSize);
     const a = cache.get({ col: 20, row: 20 });
     expect(cache.get({ col: 20, row: 20 })).toBe(a);
-    expect(cache.size).toBe(1);
+    expect(cache.count()).toBe(1);
 
     for (let i = 1; i < PATHFINDING.flowFieldCacheSize; i++) {
       cache.get({ col: 20 + i, row: 20 });
     }
-    expect(cache.size).toBe(PATHFINDING.flowFieldCacheSize);
+    expect(cache.count()).toBe(PATHFINDING.flowFieldCacheSize);
     // Обращение к самому старому должно сделать его свежим.
     expect(cache.get({ col: 20, row: 20 })).toBe(a);
     cache.get({ col: 20 + PATHFINDING.flowFieldCacheSize, row: 20 });
-    expect(cache.size).toBe(PATHFINDING.flowFieldCacheSize);
+    expect(cache.count()).toBe(PATHFINDING.flowFieldCacheSize);
     expect(cache.get({ col: 20, row: 20 })).toBe(a);
     // Цель 21 вытеснена.
     expect(cache.get({ col: 21, row: 20 })).not.toBe(cache.get({ col: 20, row: 20 }));

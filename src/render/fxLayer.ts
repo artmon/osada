@@ -122,7 +122,7 @@ export class FxLayer {
     const units = world.units;
     for (let i = 0; i < units.length; i++) {
       const unit = units[i];
-      if (unit.type === 'cavalry' && unit.attackFlashTtl <= 0 && unit.destination !== null) {
+      if (unit.type === 'cavalry' && unit.attackFlashTtl <= 0 && unit.destination !== undefined) {
         if (crossedPhase(prev, time, FX.hoofDustEverySec, unit.id * SPRITES.phaseSpreadPerId, 0)) {
           this.addParticle(DUST, COLOR_DUST, unit.x, unit.y + SPRITES.footOffsetPx, 0, -6, FX.dustLifeSec, FX.hoofDustSizePx);
         }

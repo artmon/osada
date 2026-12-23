@@ -24,18 +24,18 @@ export interface Unit {
   y: number;
   hp: number;
   maxHp: number;
-  /** Текущая цель движения (клетка), null — юнит бездействует. */
-  destination: TilePoint | null;
+  /** Текущая цель движения (клетка), undefined — юнит бездействует. */
+  destination: TilePoint | undefined;
   /** Приказ атаковать конкретную цель (юнит или постройка). */
-  attackTargetId: number | null;
+  attackTargetId: number | undefined;
   /** Приказ «атака-движение»: идти в точку, атакуя встреченных врагов. */
   attackMove: boolean;
   /** Конечная точка атака-движения (сохраняется, пока юнит отвлекается на бой). */
-  attackMoveDestination: TilePoint | null;
+  attackMoveDestination: TilePoint | undefined;
   /** Текущая цель автоатаки/атака-движения (не преследуется за пределами радиуса). */
-  autoTargetId: number | null;
+  autoTargetId: number | undefined;
   /** Где юнит стоял, когда шагнул к врагу без приказа; дальше idleLeashTiles от неё не отходит. */
-  idleAnchor: { x: number; y: number } | null;
+  idleAnchor: { x: number; y: number } | undefined;
   /** Остаток вспышки атаки для отрисовки, сек. */
   attackFlashTtl: number;
   /** Координаты цели последней атаки (снимок для линии выстрела в рендере). */
@@ -43,14 +43,14 @@ export interface Unit {
   attackFlashY: number;
   /** Преследование цели: только индивидуальный A*-маршрут, без flow field. */
   usePath: boolean;
-  /** Маршрут A* от клетки старта до цели включительно; null — не построен. */
-  path: TilePoint[] | null;
+  /** Маршрут A* от клетки старта до цели включительно; undefined — не построен. */
+  path: TilePoint[] | undefined;
   /** Индекс следующей клетки маршрута. */
   pathIndex: number;
   /** Клетка, для которой построен path (при смене цели пересчитывается). */
-  pathGoal: TilePoint | null;
-  /** Назначенная стройка (id здания), null — строитель не занят стройкой. */
-  buildTargetId: number | null;
+  pathGoal: TilePoint | undefined;
+  /** Назначенная стройка (id здания), undefined — строитель не занят стройкой. */
+  buildTargetId: number | undefined;
   /** Наименьший достигнутый остаток пути до цели приказа, клетки (Infinity — ещё не рядом). */
   settleBestTiles: number;
   /** Сколько секунд юнит рядом с целью не приближается к ней. */
@@ -83,8 +83,8 @@ export interface Vein {
   id: number;
   col: number;
   row: number;
-  /** Текущий владелец контроля (пересчитывается раз в 0.5 с), null — нейтральна. */
-  controller: PlayerId | null;
+  /** Текущий владелец контроля (пересчитывается раз в 0.5 с), undefined — нейтральна. */
+  controller: PlayerId | undefined;
 }
 
 export interface MoveCommand {

@@ -12,8 +12,8 @@ interface Point {
  * (onClick), поэтому одно и то же нажатие не может и снять выделение, и утащить карту.
  */
 export class CameraPanInput {
-  private start: Point | null = null;
-  private last: Point | null = null;
+  private start: Point | undefined = undefined;
+  private last: Point | undefined = undefined;
   private moved = false;
 
   constructor(
@@ -80,8 +80,8 @@ export class CameraPanInput {
   };
 
   private cancel(): void {
-    this.start = null;
-    this.last = null;
+    this.start = undefined;
+    this.last = undefined;
     this.moved = false;
   }
 }

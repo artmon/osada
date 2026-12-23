@@ -1,3 +1,4 @@
+import { abs, ceil, fillAll, filled, floor, max, min } from 'platform';
 import { BUILDINGS, FOG, TERRAIN, UNITS, WORLD } from './constants';
 import { inBounds, terrainAt, tileIndex, type GameMap } from './map';
 import type { Building, PlayerId, Unit } from './types';
@@ -20,9 +21,9 @@ export interface FogGrid {
   cols: number;
   rows: number;
   /** 1 — клетка видима прямо сейчас. */
-  visible: Uint8Array;
+  visible: number[];
   /** 1 — клетка когда-либо была видима (разведано). */
-  explored: Uint8Array;
+  explored: number[];
   /** Остаток до следующего пересчёта, сек. */
   timer: number;
   /** Растёт при каждом пересчёте — для кэша слоя отрисовки. */
@@ -35,8 +36,8 @@ export function createFogGrid(map: GameMap, owner: PlayerId = 'player'): FogGrid
     owner,
     cols: map.cols,
     rows: map.rows,
-    visible: new Uint8Array(size),
-    explored: new Uint8Array(size),
+    visible: filled(size, 0),
+    explored: filled(size, 0),
     timer: 0,
     revision: 0,
   };
@@ -62,8 +63,8 @@ export function isCellExplored(grid: FogGrid, col: number, row: number): boolean
 /** Свои юниты видны всегда; вражеские — только если их клетка сейчас видима. */
 export function isUnitVisibleTo(grid: FogGrid, unit: Unit): boolean {
   if (unit.owner === grid.owner) return true;
-  const col = Math.floor(unit.x / TILE);
-  const row = Math.floor(unit.y / TILE);
+  const col = floor(unit.x / TILE);
+  const row = floor(unit.y / TILE);
   return isCellVisible(grid, col, row);
 }
 
@@ -79,7 +80,7 @@ export function isBuildingVisibleTo(grid: FogGrid, building: Building): boolean 
 }
 
 /** Блокирует ли клетка обзор: лес и живые постройки (стены/замок/башни); вода — нет. */
-function blocksSight(world: World, col: number, row: number, ignored: ReadonlySet<number> | null): boolean {
+function blocksSight(world: World, col: number, row: number, ignored: ReadonlySet<number> | undefined): boolean {
   const idx = tileIndex(world.map, col, row);
   if (ignored && ignored.has(idx)) return false;
   if (terrainAt(world.map, col, row) === TERRAIN.FOREST) return true;
@@ -96,13 +97,13 @@ function lineOfSight(
   r0: number,
   c1: number,
   r1: number,
-  ignored: ReadonlySet<number> | null,
+  ignored: ReadonlySet<number> | undefined,
 ): boolean {
   if (c0 === c1 && r0 === r1) return true;
   let col = c0;
   let row = r0;
-  const dx = Math.abs(c1 - c0);
-  const dy = Math.abs(r1 - r0);
+  const dx = abs(c1 - c0);
+  const dy = abs(r1 - r0);
   const sx = c0 < c1 ? 1 : -1;
   const sy = r0 < r1 ? 1 : -1;
   let err = dx - dy;
@@ -128,16 +129,16 @@ function revealFrom(
   srcCol: number,
   srcRow: number,
   radiusTiles: number,
-  ignored: ReadonlySet<number> | null,
+  ignored: ReadonlySet<number> | undefined,
 ): void {
   if (radiusTiles <= 0) return;
   const map = world.map;
-  const r = Math.ceil(radiusTiles);
+  const r = ceil(radiusTiles);
   const r2 = radiusTiles * radiusTiles + 1e-9;
-  const rowStart = Math.max(0, srcRow - r);
-  const rowEnd = Math.min(map.rows - 1, srcRow + r);
-  const colStart = Math.max(0, srcCol - r);
-  const colEnd = Math.min(map.cols - 1, srcCol + r);
+  const rowStart = max(0, srcRow - r);
+  const rowEnd = min(map.rows - 1, srcRow + r);
+  const colStart = max(0, srcCol - r);
+  const colEnd = min(map.cols - 1, srcCol + r);
   for (let row = rowStart; row <= rowEnd; row++) {
     const dr = row - srcRow;
     for (let col = colStart; col <= colEnd; col++) {
@@ -167,14 +168,14 @@ function buildingFootprint(building: Building, map: GameMap): Set<number> {
  * башня 9; лес и стены/постройки блокируют обзор; видимое запоминается в explored.
  */
 export function recomputeFog(world: World, grid: FogGrid): void {
-  grid.visible.fill(0);
+  fillAll(grid.visible, 0);
 
   for (const unit of world.units) {
     if (unit.owner !== grid.owner || unit.hp <= 0) continue;
-    const col = Math.floor(unit.x / TILE);
-    const row = Math.floor(unit.y / TILE);
+    const col = floor(unit.x / TILE);
+    const row = floor(unit.y / TILE);
     if (!inBounds(world.map, col, row)) continue;
-    revealFrom(world, grid, col, row, UNITS[unit.type].visionTiles, null);
+    revealFrom(world, grid, col, row, UNITS[unit.type].visionTiles, undefined);
   }
 
   for (const building of world.buildings) {
@@ -185,8 +186,8 @@ export function recomputeFog(world: World, grid: FogGrid): void {
     else if (building.kind === 'tower') radius = FOG.towerVisionTiles;
     else radius = BUILDINGS[building.kind].visionTiles ?? 0;
     if (radius <= 0) continue;
-    const centerCol = building.col + Math.floor(building.cols / 2);
-    const centerRow = building.row + Math.floor(building.rows / 2);
+    const centerCol = building.col + floor(building.cols / 2);
+    const centerRow = building.row + floor(building.rows / 2);
     revealFrom(
       world,
       grid,
@@ -206,6 +207,6 @@ export function recomputeFog(world: World, grid: FogGrid): void {
 export function updateFog(world: World, grid: FogGrid, dt: number): void {
   grid.timer -= dt;
   if (grid.timer > 1e-9) return;
-  grid.timer = Math.max(grid.timer, -FOG.updateIntervalSec) + FOG.updateIntervalSec;
+  grid.timer = max(grid.timer, -FOG.updateIntervalSec) + FOG.updateIntervalSec;
   recomputeFog(world, grid);
 }

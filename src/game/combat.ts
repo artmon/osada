@@ -1,3 +1,4 @@
+import { abs, floor, hypot, INF, len, max, min, removeAt } from 'platform';
 import { BUILDINGS, COMBAT, DAMAGE_MULTIPLIERS, UNITS, WORLD } from './constants';
 import { cleanupRemovedBuilding, clearEntityReferences, pushDeathFade } from './construction';
 import { nearestWalkable } from './map';
@@ -11,14 +12,14 @@ export type Entity = { kind: 'unit'; unit: Unit } | { kind: 'building'; building
 const EPS = 1e-6;
 
 /** Найти юнита или постройку по общему id мира. */
-export function findEntity(world: World, id: number): Entity | null {
+export function findEntity(world: World, id: number): Entity | undefined {
   for (const unit of world.units) {
     if (unit.id === id) return { kind: 'unit', unit };
   }
   for (const building of world.buildings) {
     if (building.id === id) return { kind: 'building', building };
   }
-  return null;
+  return undefined;
 }
 
 export function entityOwner(entity: Entity): PlayerId {
@@ -39,14 +40,14 @@ function distanceToBuilding(building: Building, x: number, y: number): number {
   const top = building.row * WORLD.tileSize;
   const right = left + building.cols * WORLD.tileSize;
   const bottom = top + building.rows * WORLD.tileSize;
-  const nx = Math.max(left, Math.min(x, right));
-  const ny = Math.max(top, Math.min(y, bottom));
-  return Math.hypot(x - nx, y - ny);
+  const nx = max(left, min(x, right));
+  const ny = max(top, min(y, bottom));
+  return hypot(x - nx, y - ny);
 }
 
 /** Расстояние до цели в пикселях: до центра юнита или до края постройки. */
 function distanceToEntity(entity: Entity, x: number, y: number): number {
-  if (entity.kind === 'unit') return Math.hypot(entity.unit.x - x, entity.unit.y - y);
+  if (entity.kind === 'unit') return hypot(entity.unit.x - x, entity.unit.y - y);
   return distanceToBuilding(entity.building, x, y);
 }
 
@@ -95,13 +96,13 @@ function inAggroRange(attacker: Unit, entity: Entity): boolean {
   return distanceToEntity(entity, attacker.x, attacker.y) <= range + EPS;
 }
 
-function nearestEnemy(world: World, unit: Unit, radiusTiles: number): Entity | null {
+function nearestEnemy(world: World, unit: Unit, radiusTiles: number): Entity | undefined {
   const radius = radiusTiles * WORLD.tileSize;
-  let best: Entity | null = null;
-  let bestDist = Infinity;
+  let best: Entity | undefined = undefined;
+  let bestDist = INF;
   for (const other of world.units) {
     if (other.owner === unit.owner || other.hp <= 0) continue;
-    const dist = Math.hypot(other.x - unit.x, other.y - unit.y);
+    const dist = hypot(other.x - unit.x, other.y - unit.y);
     if (dist <= radius + EPS && dist < bestDist) {
       best = { kind: 'unit', unit: other };
       bestDist = dist;
@@ -118,14 +119,14 @@ function nearestEnemy(world: World, unit: Unit, radiusTiles: number): Entity | n
   return best;
 }
 
-/** Точка пересечения отрезка P→Q с прямоугольником постройки; t в [0,1] или null. */
+/** Точка пересечения отрезка P→Q с прямоугольником постройки; t в [0,1] или undefined. */
 function segmentRectEntry(
   x0: number,
   y0: number,
   x1: number,
   y1: number,
   building: Building,
-): number | null {
+): number | undefined {
   const left = building.col * WORLD.tileSize;
   const top = building.row * WORLD.tileSize;
   const right = left + building.cols * WORLD.tileSize;
@@ -135,8 +136,8 @@ function segmentRectEntry(
   let tMin = 0;
   let tMax = 1;
 
-  if (Math.abs(dx) < EPS) {
-    if (x0 < left || x0 > right) return null;
+  if (abs(dx) < EPS) {
+    if (x0 < left || x0 > right) return undefined;
   } else {
     let t1 = (left - x0) / dx;
     let t2 = (right - x0) / dx;
@@ -147,11 +148,11 @@ function segmentRectEntry(
     }
     if (t1 > tMin) tMin = t1;
     if (t2 < tMax) tMax = t2;
-    if (tMin > tMax) return null;
+    if (tMin > tMax) return undefined;
   }
 
-  if (Math.abs(dy) < EPS) {
-    if (y0 < top || y0 > bottom) return null;
+  if (abs(dy) < EPS) {
+    if (y0 < top || y0 > bottom) return undefined;
   } else {
     let t1 = (top - y0) / dy;
     let t2 = (bottom - y0) / dy;
@@ -162,33 +163,33 @@ function segmentRectEntry(
     }
     if (t1 > tMin) tMin = t1;
     if (t2 < tMax) tMax = t2;
-    if (tMin > tMax) return null;
+    if (tMin > tMax) return undefined;
   }
 
-  return tMin >= 0 && tMin <= 1 ? tMin : null;
+  return tMin >= 0 && tMin <= 1 ? tMin : undefined;
 }
 
 /**
  * Ближайшая вражеская постройка на отрезке от юнита к целевой постройке
- * (стена перед замком). Возвращает null, если путь свободен.
+ * (стена перед замком). Возвращает undefined, если путь свободен.
  */
 export function blockingBuilding(
   world: World,
   unit: Unit,
   target: Building,
   kind?: BuildingKind,
-): Building | null {
+): Building | undefined {
   const targetCol = target.col + target.cols / 2;
   const targetRow = target.row + target.rows / 2;
   const x1 = targetCol * WORLD.tileSize;
   const y1 = targetRow * WORLD.tileSize;
-  let best: Building | null = null;
-  let bestT = Infinity;
+  let best: Building | undefined = undefined;
+  let bestT = INF;
   for (const building of world.buildings) {
     if (building.id === target.id || building.owner === unit.owner || building.hp <= 0) continue;
     if (kind && building.kind !== kind) continue;
     const t = segmentRectEntry(unit.x, unit.y, x1, y1, building);
-    if (t !== null && t < bestT) {
+    if (t !== undefined && t < bestT) {
       best = building;
       bestT = t;
     }
@@ -208,7 +209,7 @@ function chaseCellForBuilding(
   building: Building,
   owner: PlayerId,
   from: TilePoint,
-): TilePoint | null {
+): TilePoint | undefined {
   const minCol = building.col - 1;
   const maxCol = building.col + building.cols;
   const minRow = building.row - 1;
@@ -224,7 +225,7 @@ function chaseCellForBuilding(
         if (fits(col, row)) return { col, row };
       }
     }
-    return null;
+    return undefined;
   }
 
   for (let row = minRow; row <= maxRow; row++) {
@@ -232,21 +233,21 @@ function chaseCellForBuilding(
       if (fits(col, row)) return { col, row };
     }
   }
-  return null;
+  return undefined;
 }
 
-function chaseCellForEntity(world: World, entity: Entity, unit: Unit): TilePoint | null {
+function chaseCellForEntity(world: World, entity: Entity, unit: Unit): TilePoint | undefined {
   const from = {
-    col: Math.floor(unit.x / WORLD.tileSize),
-    row: Math.floor(unit.y / WORLD.tileSize),
+    col: floor(unit.x / WORLD.tileSize),
+    row: floor(unit.y / WORLD.tileSize),
   };
   if (entity.kind === 'building') {
     return chaseCellForBuilding(world, entity.building, unit.owner, from);
   }
-  const col = Math.floor(entity.unit.x / WORLD.tileSize);
-  const row = Math.floor(entity.unit.y / WORLD.tileSize);
+  const col = floor(entity.unit.x / WORLD.tileSize);
+  const row = floor(entity.unit.y / WORLD.tileSize);
   const cell = nearestWalkable(world.map, col, row, world.blockedTiles);
-  return cell && world.fieldCache.connected(from, cell, world.blockedTiles) ? cell : null;
+  return cell && world.fieldCache.connected(from, cell, world.blockedTiles) ? cell : undefined;
 }
 
 /**
@@ -257,7 +258,7 @@ function chaseCellForEntity(world: World, entity: Entity, unit: Unit): TilePoint
  */
 function engage(world: World, unit: Unit, target: Entity, dt: number): void {
   if (inAttackRange(unit, target)) {
-    unit.destination = null;
+    unit.destination = undefined;
     clearUnitPath(unit);
     applyDamage(world, unit, target, dt);
     return;
@@ -268,21 +269,21 @@ function engage(world: World, unit: Unit, target: Entity, dt: number): void {
 
 /** Сбросить боевые приказы юнита. */
 export function resetCombatOrders(unit: Unit): void {
-  unit.attackTargetId = null;
-  unit.autoTargetId = null;
-  unit.idleAnchor = null;
+  unit.attackTargetId = undefined;
+  unit.autoTargetId = undefined;
+  unit.idleAnchor = undefined;
   unit.attackMove = false;
-  unit.attackMoveDestination = null;
+  unit.attackMoveDestination = undefined;
   clearUnitPath(unit);
 }
 
 /** Явная атака цели: преследование, стены на пути, возврат к автоатаке после смерти цели. */
 function updateAttackTarget(world: World, unit: Unit, dt: number): void {
-  if (unit.attackTargetId === null) return;
+  if (unit.attackTargetId === undefined) return;
   const target = findEntity(world, unit.attackTargetId);
   if (!target || entityOwner(target) === unit.owner || entityHp(target) <= 0) {
-    unit.attackTargetId = null;
-    unit.destination = null;
+    unit.attackTargetId = undefined;
+    unit.destination = undefined;
     clearUnitPath(unit);
     return;
   }
@@ -299,8 +300,8 @@ function updateAttackTarget(world: World, unit: Unit, dt: number): void {
 /** Атака-движение: идти к точке, останавливаясь на врагов в радиусе агрессии. */
 function updateAttackMove(world: World, unit: Unit, dt: number): void {
   if (!unit.attackMove) return;
-  let target: Entity | null = null;
-  if (unit.autoTargetId !== null) {
+  let target: Entity | undefined = undefined;
+  if (unit.autoTargetId !== undefined) {
     const current = findEntity(world, unit.autoTargetId);
     if (
       current &&
@@ -310,7 +311,7 @@ function updateAttackMove(world: World, unit: Unit, dt: number): void {
     ) {
       target = current;
     } else {
-      unit.autoTargetId = null;
+      unit.autoTargetId = undefined;
     }
   }
   if (!target) {
@@ -318,9 +319,9 @@ function updateAttackMove(world: World, unit: Unit, dt: number): void {
   }
   // Врага, до которого не достать и не дойти (за рекой, за зданиями), атака-движение минует.
   if (target && !inAttackRange(unit, target) && !chaseCellForEntity(world, target, unit)) {
-    target = null;
+    target = undefined;
   }
-  unit.autoTargetId = target ? entityId(target) : null;
+  unit.autoTargetId = target ? entityId(target) : undefined;
   if (target) {
     engage(world, unit, target, dt);
     return;
@@ -332,11 +333,11 @@ function updateAttackMove(world: World, unit: Unit, dt: number): void {
     unit.attackMove = false;
     return;
   }
-  const col = Math.floor(unit.x / WORLD.tileSize);
-  const row = Math.floor(unit.y / WORLD.tileSize);
-  if (unit.destination === null && col === destination.col && row === destination.row) {
+  const col = floor(unit.x / WORLD.tileSize);
+  const row = floor(unit.y / WORLD.tileSize);
+  if (unit.destination === undefined && col === destination.col && row === destination.row) {
     unit.attackMove = false;
-    unit.attackMoveDestination = null;
+    unit.attackMoveDestination = undefined;
     return;
   }
   unit.destination = destination;
@@ -347,8 +348,8 @@ function closestPoint(entity: Entity, x: number, y: number): { x: number; y: num
   if (entity.kind === 'unit') return { x: entity.unit.x, y: entity.unit.y };
   const { col, row, cols, rows } = entity.building;
   return {
-    x: Math.max(col * WORLD.tileSize, Math.min(x, (col + cols) * WORLD.tileSize)),
-    y: Math.max(row * WORLD.tileSize, Math.min(y, (row + rows) * WORLD.tileSize)),
+    x: max(col * WORLD.tileSize, min(x, (col + cols) * WORLD.tileSize)),
+    y: max(row * WORLD.tileSize, min(y, (row + rows) * WORLD.tileSize)),
   };
 }
 
@@ -357,14 +358,14 @@ function closestPoint(entity: Entity, x: number, y: number): { x: number; y: num
  * бьёт только со своей дальности, а до врага в лишней клетке сначала дотягивается шагом.
  */
 function updateIdleAutoAttack(world: World, unit: Unit, dt: number): void {
-  if (unit.destination !== null || unit.attackTargetId !== null || unit.attackMove) {
-    unit.idleAnchor = null;
+  if (unit.destination !== undefined || unit.attackTargetId !== undefined || unit.attackMove) {
+    unit.idleAnchor = undefined;
     return;
   }
   const target = nearestEnemy(world, unit, aggressionRangeTiles(unit));
-  unit.autoTargetId = target ? entityId(target) : null;
+  unit.autoTargetId = target ? entityId(target) : undefined;
   if (!target) {
-    unit.idleAnchor = null;
+    unit.idleAnchor = undefined;
     return;
   }
   if (inAttackRange(unit, target)) {
@@ -384,11 +385,11 @@ function updateTowers(world: World, dt: number): void {
     const dps = stats.dps ?? 0;
     const cx = (building.col + 0.5) * WORLD.tileSize;
     const cy = (building.row + 0.5) * WORLD.tileSize;
-    let best: Unit | null = null;
-    let bestDist = Infinity;
+    let best: Unit | undefined = undefined;
+    let bestDist = INF;
     for (const unit of world.units) {
       if (unit.owner === building.owner || unit.hp <= 0) continue;
-      const dist = Math.hypot(unit.x - cx, unit.y - cy);
+      const dist = hypot(unit.x - cx, unit.y - cy);
       if (dist <= range + EPS && dist < bestDist) {
         best = unit;
         bestDist = dist;
@@ -415,7 +416,7 @@ export function updateCombat(world: World, dt: number): void {
     if (unit.hp <= 0) continue;
     // Строитель не участвует в бою: ни явных атак, ни атаки-движения, ни автоатаки.
     if (unit.type === 'builder') continue;
-    if (unit.attackTargetId !== null) {
+    if (unit.attackTargetId !== undefined) {
       updateAttackTarget(world, unit, dt);
     } else if (unit.attackMove) {
       updateAttackMove(world, unit, dt);
@@ -429,7 +430,7 @@ export function updateCombat(world: World, dt: number): void {
 }
 
 function removeDead(world: World): void {
-  for (let i = world.units.length - 1; i >= 0; i--) {
+  for (let i = len(world.units) - 1; i >= 0; i--) {
     const unit = world.units[i];
     if (unit.hp > 0) continue;
     clearEntityReferences(world, unit.id);
@@ -441,21 +442,21 @@ function removeDead(world: World): void {
       unit.owner,
       unit,
     );
-    world.units.splice(i, 1);
+    removeAt(world.units, i);
     if (unit.owner === 'player') world.stats.lost++;
   }
 
-  for (let i = world.buildings.length - 1; i >= 0; i--) {
+  for (let i = len(world.buildings) - 1; i >= 0; i--) {
     const building = world.buildings[i];
     if (building.hp > 0) continue;
     pushDeathFade(
       world,
       (building.col + building.cols / 2) * WORLD.tileSize,
       (building.row + building.rows / 2) * WORLD.tileSize,
-      (Math.max(building.cols, building.rows) * WORLD.tileSize) / 2,
+      (max(building.cols, building.rows) * WORLD.tileSize) / 2,
       building.owner,
     );
-    world.buildings.splice(i, 1);
+    removeAt(world.buildings, i);
     cleanupRemovedBuilding(world, building);
     world.events.push({
       type: 'buildingDestroyed',

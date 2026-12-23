@@ -1,3 +1,4 @@
+import { floor, hypot, INF, isFiniteNumber, len, max, min, removeAt } from 'platform';
 import {
   BUILD_ORDER,
   BUILDINGS,
@@ -82,8 +83,8 @@ function buildingOccupies(world: World, col: number, row: number): boolean {
 function unitCenterInFootprint(world: World, col: number, row: number, cols: number, rows: number): boolean {
   for (const unit of world.units) {
     if (unit.hp <= 0) continue;
-    const uc = Math.floor(unit.x / TILE);
-    const ur = Math.floor(unit.y / TILE);
+    const uc = floor(unit.x / TILE);
+    const ur = floor(unit.y / TILE);
     if (uc >= col && uc < col + cols && ur >= row && ur < row + rows) return true;
   }
   return false;
@@ -150,21 +151,21 @@ export function canPlaceBuilding(
  * строитель свободен, прогресс стройки остаётся.
  */
 function sendBuilder(world: World, builder: Unit, building: Building): void {
-  const start = { col: Math.floor(builder.x / TILE), row: Math.floor(builder.y / TILE) };
+  const start = { col: floor(builder.x / TILE), row: floor(builder.y / TILE) };
   const field = new FlowField(world.map, [start], world.blockedTiles);
   const taken = new Set<number>();
   for (const unit of world.units) {
     if (unit === builder || unit.hp <= 0 || unit.buildTargetId !== building.id) continue;
-    const cell = unit.destination ?? { col: Math.floor(unit.x / TILE), row: Math.floor(unit.y / TILE) };
+    const cell = unit.destination ?? { col: floor(unit.x / TILE), row: floor(unit.y / TILE) };
     taken.add(tileIndex(world.map, cell.col, cell.row));
   }
-  let best: TilePoint | null = null;
-  let bestDist = Infinity;
+  let best: TilePoint | undefined = undefined;
+  let bestDist = INF;
   let bestTaken = true;
   for (let row = building.row - 1; row <= building.row + building.rows; row++) {
     for (let col = building.col - 1; col <= building.col + building.cols; col++) {
       const dist = field.distAt(col, row);
-      if (!Number.isFinite(dist)) continue;
+      if (!isFiniteNumber(dist)) continue;
       const cellTaken = taken.has(tileIndex(world.map, col, row));
       // Свободная клетка всегда лучше занятой, среди равных — ближайшая.
       if (cellTaken === bestTaken ? dist < bestDist : bestTaken) {
@@ -176,7 +177,7 @@ function sendBuilder(world: World, builder: Unit, building: Building): void {
   }
   clearUnitPath(builder);
   builder.destination = best;
-  builder.buildTargetId = best ? building.id : null;
+  builder.buildTargetId = best ? building.id : undefined;
 }
 
 /** Может ли юнит дойти хотя бы до одной клетки вплотную к прямоугольнику постройки. */
@@ -185,7 +186,7 @@ export function canReachSite(
   unit: Unit,
   site: { col: number; row: number; cols: number; rows: number },
 ): boolean {
-  const from = { col: Math.floor(unit.x / TILE), row: Math.floor(unit.y / TILE) };
+  const from = { col: floor(unit.x / TILE), row: floor(unit.y / TILE) };
   for (let row = site.row - 1; row <= site.row + site.rows; row++) {
     for (let col = site.col - 1; col <= site.col + site.cols; col++) {
       if (world.fieldCache.connected(from, { col, row }, world.blockedTiles)) return true;
@@ -197,13 +198,13 @@ export function canReachSite(
 function isCellOccupiedByUnit(world: World, col: number, row: number): boolean {
   for (const unit of world.units) {
     if (unit.hp <= 0) continue;
-    if (Math.floor(unit.x / TILE) === col && Math.floor(unit.y / TILE) === row) return true;
+    if (floor(unit.x / TILE) === col && floor(unit.y / TILE) === row) return true;
   }
   return false;
 }
 
 /** Первая свободная проходимая клетка кольца вокруг здания для выхода юнита. */
-export function findSpawnCellAround(world: World, building: Building): TilePoint | null {
+export function findSpawnCellAround(world: World, building: Building): TilePoint | undefined {
   for (let row = building.row - 1; row <= building.row + building.rows; row++) {
     for (let col = building.col - 1; col <= building.col + building.cols; col++) {
       const inside =
@@ -217,7 +218,7 @@ export function findSpawnCellAround(world: World, building: Building): TilePoint
       return { col, row };
     }
   }
-  return null;
+  return undefined;
 }
 
 /** Создать фундамент/стройку (HP уже полное, клетки заблокированы). */
@@ -267,12 +268,12 @@ export function rebuildBlockedTiles(world: World): void {
 export function clearEntityReferences(world: World, deadId: number): void {
   for (const unit of world.units) {
     if (unit.attackTargetId === deadId) {
-      unit.attackTargetId = null;
-      unit.destination = null;
+      unit.attackTargetId = undefined;
+      unit.destination = undefined;
       clearUnitPath(unit);
     }
     if (unit.autoTargetId === deadId) {
-      unit.autoTargetId = null;
+      unit.autoTargetId = undefined;
       if (unit.attackMove) {
         clearUnitPath(unit);
         unit.destination = unit.attackMoveDestination;
@@ -285,9 +286,9 @@ export function clearEntityReferences(world: World, deadId: number): void {
 export function detachBuilders(world: World, buildingId: number, stop = true): void {
   for (const unit of world.units) {
     if (unit.buildTargetId !== buildingId) continue;
-    unit.buildTargetId = null;
+    unit.buildTargetId = undefined;
     if (stop) {
-      unit.destination = null;
+      unit.destination = undefined;
       clearUnitPath(unit);
     }
   }
@@ -319,10 +320,10 @@ export function cleanupRemovedBuilding(world: World, building: Building): void {
 }
 
 function resetUnitOrdersForBuilder(unit: Unit): void {
-  unit.attackTargetId = null;
-  unit.autoTargetId = null;
+  unit.attackTargetId = undefined;
+  unit.autoTargetId = undefined;
   unit.attackMove = false;
-  unit.attackMoveDestination = null;
+  unit.attackMoveDestination = undefined;
   clearUnitPath(unit);
 }
 
@@ -357,7 +358,7 @@ function validBuilders(world: World, player: PlayerId, ids: readonly number[]): 
 export function handleBuildCommand(world: World, command: BuildCommand): boolean {
   if (!isBuildableKind(command.buildingKind)) return false;
   const builders = validBuilders(world, command.player, command.builderIds);
-  if (builders.length === 0) return false;
+  if (len(builders) === 0) return false;
   const kind = command.buildingKind;
   if (!canPlaceBuilding(world, kind, command.col, command.row)) return false;
   const cost = BUILDINGS[kind].cost ?? 0;
@@ -379,7 +380,7 @@ export function handleResumeBuildCommand(world: World, command: ResumeBuildComma
   if (!building || building.owner !== command.player || building.hp <= 0) return false;
   if (building.complete !== false) return false;
   const builders = validBuilders(world, command.player, command.builderIds);
-  if (builders.length === 0) return false;
+  if (len(builders) === 0) return false;
   for (const builder of builders) {
     resetUnitOrdersForBuilder(builder);
     sendBuilder(world, builder, building);
@@ -397,10 +398,10 @@ export function demolishBuilding(world: World, player: PlayerId, buildingId: num
     world,
     (building.col + building.cols / 2) * TILE,
     (building.row + building.rows / 2) * TILE,
-    (Math.max(building.cols, building.rows) * TILE) / 2,
+    (max(building.cols, building.rows) * TILE) / 2,
     building.owner,
   );
-  world.buildings.splice(index, 1);
+  removeAt(world.buildings, index);
   cleanupRemovedBuilding(world, building);
   world.events.push({ type: 'buildingDestroyed', owner: building.owner, kind: building.kind });
   return true;
@@ -411,9 +412,9 @@ function distanceToBuildingRect(building: Building, x: number, y: number): numbe
   const top = building.row * TILE;
   const right = left + building.cols * TILE;
   const bottom = top + building.rows * TILE;
-  const nx = Math.max(left, Math.min(x, right));
-  const ny = Math.max(top, Math.min(y, bottom));
-  return Math.hypot(x - nx, y - ny);
+  const nx = max(left, min(x, right));
+  const ny = max(top, min(y, bottom));
+  return hypot(x - nx, y - ny);
 }
 
 /**
@@ -433,7 +434,7 @@ export function updateConstruction(world: World, dt: number): void {
         unit.hp <= 0 ||
         unit.type !== 'builder' ||
         unit.buildTargetId !== building.id ||
-        unit.destination !== null
+        unit.destination !== undefined
       ) {
         continue;
       }
@@ -442,7 +443,7 @@ export function updateConstruction(world: World, dt: number): void {
       else sendBuilder(world, unit, building);
     }
     let progress = building.progressSec ?? 0;
-    if (workers > 0) progress = Math.min(total, progress + workers * dt);
+    if (workers > 0) progress = min(total, progress + workers * dt);
     building.progressSec = progress;
     if (progress >= total - EPS) {
       building.progressSec = total;

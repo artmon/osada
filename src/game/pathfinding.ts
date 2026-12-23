@@ -1,10 +1,11 @@
+import { abs, clearArray, filled, floor, INF, isFiniteNumber, len, max, min, removeAt, reverseInPlace, SQRT2 } from 'platform';
 import type { TilePoint } from './constants';
 import type { GameMap } from './map';
 import { inBounds, isWalkable, tileIndex } from './map';
 
 export type { TilePoint } from './constants';
 
-const DIAG = Math.SQRT2;
+const DIAG = SQRT2;
 const STEPS: ReadonlyArray<{ dc: number; dr: number; cost: number }> = [
   { dc: 1, dr: 0, cost: 1 },
   { dc: -1, dr: 0, cost: 1 },
@@ -40,13 +41,13 @@ export function canStep(
 class MinHeap {
   private readonly items: Array<{ index: number; cost: number }> = [];
 
-  get size(): number {
-    return this.items.length;
+  count(): number {
+    return len(this.items);
   }
 
   push(index: number, cost: number): void {
     this.items.push({ index, cost });
-    let i = this.items.length - 1;
+    let i = len(this.items) - 1;
     while (i > 0) {
       const parent = (i - 1) >> 1;
       if (this.items[parent].cost <= this.items[i].cost) break;
@@ -56,18 +57,18 @@ class MinHeap {
   }
 
   pop(): { index: number; cost: number } | undefined {
-    if (this.items.length === 0) return undefined;
+    if (len(this.items) === 0) return undefined;
     const top = this.items[0];
     const last = this.items.pop();
-    if (last && this.items.length > 0) {
+    if (last && len(this.items) > 0) {
       this.items[0] = last;
       let i = 0;
       for (;;) {
         const left = i * 2 + 1;
         const right = left + 1;
         let smallest = i;
-        if (left < this.items.length && this.items[left].cost < this.items[smallest].cost) smallest = left;
-        if (right < this.items.length && this.items[right].cost < this.items[smallest].cost) smallest = right;
+        if (left < len(this.items) && this.items[left].cost < this.items[smallest].cost) smallest = left;
+        if (right < len(this.items) && this.items[right].cost < this.items[smallest].cost) smallest = right;
         if (smallest === i) break;
         [this.items[smallest], this.items[i]] = [this.items[i], this.items[smallest]];
         i = smallest;
@@ -84,16 +85,16 @@ class MinHeap {
  * при изменении препятствий (разрушена стена) строится новое поле.
  */
 export class FlowField {
-  readonly dist: Float64Array;
+  readonly dist: number[];
   private readonly map: GameMap;
   private readonly blocked: ReadonlySet<number> | undefined;
 
   constructor(map: GameMap, targets: readonly TilePoint[], blocked?: ReadonlySet<number>) {
     this.map = map;
     this.blocked = blocked;
-    // Float64, а не Float32: иначе округление dist расходится с double-стоимостью
-    // в куче и запись ошибочно считается устаревшей.
-    this.dist = new Float64Array(map.cols * map.rows).fill(Infinity);
+    // Обычный массив double: Float32 дал бы расхождение dist с double-стоимостью
+    // в куче, и запись ошибочно считалась бы устаревшей.
+    this.dist = filled(map.cols * map.rows, INF);
     this.compute(targets);
   }
 
@@ -107,12 +108,12 @@ export class FlowField {
         heap.push(index, 0);
       }
     }
-    while (heap.size > 0) {
+    while (heap.count() > 0) {
       const current = heap.pop();
       if (!current) break;
       if (current.cost > this.dist[current.index]) continue;
       const col = current.index % this.map.cols;
-      const row = Math.floor(current.index / this.map.cols);
+      const row = floor(current.index / this.map.cols);
       for (const step of STEPS) {
         if (!canStep(this.map, this.blocked, col, row, step.dc, step.dr)) continue;
         const nextCol = col + step.dc;
@@ -129,19 +130,19 @@ export class FlowField {
   }
 
   distAt(col: number, row: number): number {
-    if (!inBounds(this.map, col, row)) return Infinity;
+    if (!inBounds(this.map, col, row)) return INF;
     return this.dist[tileIndex(this.map, col, row)];
   }
 
   isReachable(col: number, row: number): boolean {
-    return Number.isFinite(this.distAt(col, row));
+    return isFiniteNumber(this.distAt(col, row));
   }
 
-  /** Следующая клетка на пути к цели; null — уже в цели или путь недостижим. */
-  nextStep(col: number, row: number): TilePoint | null {
+  /** Следующая клетка на пути к цели; undefined — уже в цели или путь недостижим. */
+  nextStep(col: number, row: number): TilePoint | undefined {
     const current = this.distAt(col, row);
-    if (!Number.isFinite(current) || current === 0) return null;
-    let best: TilePoint | null = null;
+    if (!isFiniteNumber(current) || current === 0) return undefined;
+    let best: TilePoint | undefined = undefined;
     let bestDist = current;
     for (const step of STEPS) {
       if (!canStep(this.map, this.blocked, col, row, step.dc, step.dr)) continue;
@@ -158,7 +159,7 @@ export class FlowField {
 }
 
 /**
- * A* по сетке от start до goal (включительно). Возвращает null, если путь не существует.
+ * A* по сетке от start до goal (включительно). Возвращает undefined, если путь не существует.
  * Диагональные шаги не срезают углы препятствий. Путь включает start и goal.
  */
 export function findPath(
@@ -166,20 +167,20 @@ export function findPath(
   start: TilePoint,
   goal: TilePoint,
   blocked?: ReadonlySet<number>,
-): TilePoint[] | null {
-  if (!isWalkable(map, start.col, start.row, blocked)) return null;
-  if (!isWalkable(map, goal.col, goal.row, blocked)) return null;
+): TilePoint[] | undefined {
+  if (!isWalkable(map, start.col, start.row, blocked)) return undefined;
+  if (!isWalkable(map, goal.col, goal.row, blocked)) return undefined;
   const size = map.cols * map.rows;
-  const gScore = new Float64Array(size).fill(Infinity);
-  const cameFrom = new Int32Array(size).fill(-1);
-  const closed = new Uint8Array(size);
+  const gScore = filled(size, INF);
+  const cameFrom = filled(size, -1);
+  const closed = filled(size, 0);
   const startIndex = tileIndex(map, start.col, start.row);
   const goalIndex = tileIndex(map, goal.col, goal.row);
   const open = new MinHeap();
   gScore[startIndex] = 0;
   open.push(startIndex, heuristic(start, goal));
 
-  while (open.size > 0) {
+  while (open.count() > 0) {
     const current = open.pop();
     if (!current) break;
     if (closed[current.index]) continue;
@@ -188,14 +189,14 @@ export function findPath(
       const path: TilePoint[] = [];
       let index = goalIndex;
       while (index !== -1) {
-        path.push({ col: index % map.cols, row: Math.floor(index / map.cols) });
+        path.push({ col: index % map.cols, row: floor(index / map.cols) });
         index = cameFrom[index];
       }
-      path.reverse();
+      reverseInPlace(path);
       return path;
     }
     const col = current.index % map.cols;
-    const row = Math.floor(current.index / map.cols);
+    const row = floor(current.index / map.cols);
     for (const step of STEPS) {
       if (!canStep(map, blocked, col, row, step.dc, step.dr)) continue;
       const neighborCol = col + step.dc;
@@ -210,7 +211,7 @@ export function findPath(
       }
     }
   }
-  return null;
+  return undefined;
 }
 
 /**
@@ -221,8 +222,8 @@ export function findPath(
  * новый кэш/поле.
  */
 export class FlowFieldCache {
-  /** Номер связной области каждой клетки (-1 — непроходима); null — пересчитать. */
-  private regions: Int32Array | null = null;
+  /** Номер связной области каждой клетки (-1 — непроходима); undefined — пересчитать. */
+  private regions: number[] | undefined = undefined;
   private readonly entries: Array<{
     col: number;
     row: number;
@@ -236,18 +237,18 @@ export class FlowFieldCache {
     private readonly map: GameMap,
     capacity: number,
   ) {
-    this.baseCapacity = Math.max(1, capacity);
+    this.baseCapacity = max(1, capacity);
     this.capacity = this.baseCapacity;
   }
 
-  get size(): number {
-    return this.entries.length;
+  count(): number {
+    return len(this.entries);
   }
 
   /** Сколько разных целей нужно в этом тике; ниже базовой ёмкости кэш не сжимается. */
   reserve(goals: number): void {
-    this.capacity = Math.max(this.baseCapacity, goals);
-    while (this.entries.length > this.capacity) this.entries.shift();
+    this.capacity = max(this.baseCapacity, goals);
+    while (len(this.entries) > this.capacity) this.entries.shift();
   }
 
   /** Есть ли уже готовое поле до этой цели (порядок вытеснения не меняет). */
@@ -259,8 +260,8 @@ export class FlowFieldCache {
 
   /** Сбросить кэш (например, после разрушения постройки изменился набор препятствий). */
   clear(): void {
-    this.entries.length = 0;
-    this.regions = null;
+    clearArray(this.entries);
+    this.regions = undefined;
   }
 
   /**
@@ -275,52 +276,52 @@ export class FlowFieldCache {
   }
 
   get(target: TilePoint, blocked?: ReadonlySet<number>): FlowField {
-    for (let i = 0; i < this.entries.length; i++) {
+    for (let i = 0; i < len(this.entries); i++) {
       const entry = this.entries[i];
       if (entry.col === target.col && entry.row === target.row && entry.blocked === blocked) {
-        this.entries.splice(i, 1);
+        removeAt(this.entries, i);
         this.entries.push(entry);
         return entry.field;
       }
     }
     const field = new FlowField(this.map, [target], blocked);
     this.entries.push({ col: target.col, row: target.row, blocked, field });
-    if (this.entries.length > this.capacity) this.entries.shift();
+    if (len(this.entries) > this.capacity) this.entries.shift();
     return field;
   }
 }
 
 /** Разметить связные области проходимых клеток по тем же правилам шага, что и у маршрутов. */
-function labelRegions(map: GameMap, blocked: ReadonlySet<number> | undefined): Int32Array {
-  const regions = new Int32Array(map.cols * map.rows).fill(-1);
+function labelRegions(map: GameMap, blocked: ReadonlySet<number> | undefined): number[] {
+  const regions = filled(map.cols * map.rows, -1);
   const stack: number[] = [];
-  let next = 0;
-  for (let start = 0; start < regions.length; start++) {
+  let nextRegion = 0;
+  for (let start = 0; start < len(regions); start++) {
     if (regions[start] >= 0) continue;
-    if (!isWalkable(map, start % map.cols, Math.floor(start / map.cols), blocked)) continue;
-    regions[start] = next;
+    if (!isWalkable(map, start % map.cols, floor(start / map.cols), blocked)) continue;
+    regions[start] = nextRegion;
     stack.push(start);
     for (let index = stack.pop(); index !== undefined; index = stack.pop()) {
       const col = index % map.cols;
-      const row = Math.floor(index / map.cols);
+      const row = floor(index / map.cols);
       for (const step of STEPS) {
         if (!canStep(map, blocked, col, row, step.dc, step.dr)) continue;
         const neighbor = tileIndex(map, col + step.dc, row + step.dr);
         if (regions[neighbor] >= 0) continue;
-        regions[neighbor] = next;
+        regions[neighbor] = nextRegion;
         stack.push(neighbor);
       }
     }
-    next++;
+    nextRegion++;
   }
   return regions;
 }
 
 /** Октильная эвристика (шаг 1 по ортогонали, √2 по диагонали). */
 function heuristic(from: TilePoint, to: TilePoint): number {
-  const dx = Math.abs(from.col - to.col);
-  const dy = Math.abs(from.row - to.row);
-  const min = Math.min(dx, dy);
-  const max = Math.max(dx, dy);
-  return max - min + min * DIAG;
+  const dx = abs(from.col - to.col);
+  const dy = abs(from.row - to.row);
+  const short = min(dx, dy);
+  const long = max(dx, dy);
+  return long - short + short * DIAG;
 }

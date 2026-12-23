@@ -5,11 +5,11 @@ function pointInRect(x: number, y: number, r: ScreenRect): boolean {
   return x >= r.x && y >= r.y && x < r.x + r.width && y < r.y + r.height;
 }
 
-export function hitHudButton(layout: HudLayout, x: number, y: number): HudButton | null {
+export function hitHudButton(layout: HudLayout, x: number, y: number): HudButton | undefined {
   for (const button of layout.buttons) {
     if (pointInRect(x, y, button.rect)) return button;
   }
-  return null;
+  return undefined;
 }
 
 export function hitSurrenderButton(layout: HudLayout, x: number, y: number): boolean {
@@ -74,5 +74,5 @@ export function hitDemolishButton(
   if (selectionHeight <= 0) return false;
   const rect: ScreenRect = { ...layout.selectionPanel, height: selectionHeight };
   const metrics = buildingSelectionPanelMetrics(rect, building);
-  return metrics.demolishButton !== null && pointInRect(x, y, metrics.demolishButton);
+  return metrics.demolishButton !== undefined && pointInRect(x, y, metrics.demolishButton);
 }

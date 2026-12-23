@@ -42,20 +42,20 @@ function makeUnit(id: number, owner: Unit['owner'], type: Unit['type'], col: num
     y: (row + 0.5) * WORLD.tileSize,
     hp: 10,
     maxHp: 10,
-    destination: null,
-    attackTargetId: null,
+    destination: undefined,
+    attackTargetId: undefined,
     attackMove: false,
-    attackMoveDestination: null,
-    autoTargetId: null,
-    idleAnchor: null,
-    buildTargetId: null,
+    attackMoveDestination: undefined,
+    autoTargetId: undefined,
+    idleAnchor: undefined,
+    buildTargetId: undefined,
     attackFlashTtl: 0,
     attackFlashX: 0,
     attackFlashY: 0,
     usePath: false,
-    path: null,
+    path: undefined,
     pathIndex: 0,
-    pathGoal: null,
+    pathGoal: undefined,
     settleBestTiles: Infinity,
     settleTimerSec: 0,
   };
@@ -75,9 +75,9 @@ describe('Выделение юнитов', () => {
     const picked = pickPlayerUnitAt(units, target.x + 2, target.y + 2);
     expect(picked?.id).toBe(1);
     // Только вражеский юнит не выбирается.
-    expect(pickPlayerUnitAt([units[2]], units[2].x, units[2].y)).toBeNull();
-    // Вне радиуса — null.
-    expect(pickPlayerUnitAt(units, target.x + 100, target.y + 100)).toBeNull();
+    expect(pickPlayerUnitAt([units[2]], units[2].x, units[2].y)).toBeUndefined();
+    // Вне радиуса — undefined.
+    expect(pickPlayerUnitAt(units, target.x + 100, target.y + 100)).toBeUndefined();
   });
 
   it('pickEnemyUnitAt выбирает только вражеского живого юнита в радиусе клика', () => {
@@ -85,9 +85,9 @@ describe('Выделение юнитов', () => {
     expect(pickEnemyUnitAt(units, 'player', enemy.x, enemy.y)?.id).toBe(3);
     // Свой юнит в той же точке не выбирается как враг.
     expect(pickEnemyUnitAt(units, 'ai', enemy.x, enemy.y)?.id).toBe(1);
-    expect(pickEnemyUnitAt(units, 'ai', enemy.x + 100, enemy.y + 100)).toBeNull();
+    expect(pickEnemyUnitAt(units, 'ai', enemy.x + 100, enemy.y + 100)).toBeUndefined();
     const dead = { ...enemy, hp: 0 };
-    expect(pickEnemyUnitAt([dead], 'player', dead.x, dead.y)).toBeNull();
+    expect(pickEnemyUnitAt([dead], 'player', dead.x, dead.y)).toBeUndefined();
   });
 
   it('рамка выбирает своих юнитов по центру в прямоугольнике (включая границы)', () => {
@@ -106,9 +106,9 @@ describe('Клик ЛКМ: выделение или приказ', () => {
   const base: PrimaryClickContext = {
     shiftKey: false,
     selectedCount: 3,
-    playerUnitId: null,
-    enemyUnitId: null,
-    building: null,
+    playerUnitId: undefined,
+    enemyUnitId: undefined,
+    building: undefined,
     onVein: false,
   };
 
@@ -210,8 +210,8 @@ describe('Клик сквозь туман', () => {
     const castleY = (castle.row + 0.5) * WORLD.tileSize;
 
     recomputeFog(world, fog);
-    expect(pickVisibleTargets(world, fog, enemy.x, enemy.y).enemyUnit).toBeNull();
-    expect(pickVisibleTargets(world, fog, castleX, castleY).building).toBeNull();
+    expect(pickVisibleTargets(world, fog, enemy.x, enemy.y).enemyUnit).toBeUndefined();
+    expect(pickVisibleTargets(world, fog, castleX, castleY).building).toBeUndefined();
 
     spawnUnit(world, 'player', 'infantry', 37, 25);
     fog.explored.fill(1);

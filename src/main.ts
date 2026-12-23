@@ -235,14 +235,14 @@ function stepSimulation(accumulator: number): number {
   return accumulator;
 }
 
-function placementPreview(): PlacementPreview | null {
+function placementPreview(): PlacementPreview | undefined {
   const kind = selection.placementKind;
-  if (!kind || !mouse.pointerInside) return null;
-  if (isPointInHud(refreshLayout(), mouse.x, mouse.y, selectionHeight())) return null;
+  if (!kind || !mouse.pointerInside) return undefined;
+  if (isPointInHud(refreshLayout(), mouse.x, mouse.y, selectionHeight())) return undefined;
   const point = camera.screenToWorld(mouse.x, mouse.y);
   const col = Math.floor(point.x / WORLD.tileSize);
   const row = Math.floor(point.y / WORLD.tileSize);
-  if (col < 0 || row < 0 || col >= WORLD.cols || row >= WORLD.rows) return null;
+  if (col < 0 || row < 0 || col >= WORLD.cols || row >= WORLD.rows) return undefined;
   return { kind, col, row };
 }
 

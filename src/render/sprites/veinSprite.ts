@@ -13,11 +13,11 @@ const GOLD_LOW: readonly number[] = [S * 0.0, S * 0.2, S * 0.2, S * 0.12, S * 0.
 /**
  * Золотая жила (спека `.claude/grafika-i-animatsii.md` §4.3): россыпь камней с самородками
  * и мерцающим бликом. Начало координат — центр клетки жилы, единица — px мира.
- * `ringColor` — цвет команды-владельца (кольцо у основания) или null для ничьей жилы.
+ * `ringColor` — цвет команды-владельца (кольцо у основания) или undefined для ничьей жилы.
  */
 export function drawVeinSprite(
   ctx: CanvasRenderingContext2D,
-  ringColor: string | null,
+  ringColor: string | undefined,
   timeSec: number,
   seed: number,
 ): void {

@@ -60,7 +60,7 @@ function placeSite(
 function putInWorkRange(unit: Unit, building: Building): void {
   unit.x = (building.col - 0.5) * TILE;
   unit.y = (building.row + 0.5) * TILE;
-  unit.destination = null;
+  unit.destination = undefined;
 }
 
 function buildAndComplete(
@@ -174,7 +174,7 @@ describe('Команда build и стройка', () => {
     expect(world.gold.player).toBe(200 - (BUILDINGS.barracks.cost ?? 0));
     expect(world.stats.goldSpent).toBe(BUILDINGS.barracks.cost);
     expect(builder.buildTargetId).toBe(building.id);
-    expect(builder.destination).not.toBeNull();
+    expect(builder.destination).not.toBeUndefined();
     for (let row = 58; row < 60; row++) {
       for (let col = 6; col < 8; col++) {
         expect(world.blockedTiles.has(tileIndex(world.map, col, row))).toBe(true);
@@ -219,10 +219,10 @@ describe('Команда build и стройка', () => {
       row: 58,
     });
     expect(world.gold.player).toBe(500);
-    expect(builder.buildTargetId).toBeNull();
+    expect(builder.buildTargetId).toBeUndefined();
   });
 
-  it('стройка идёт только при строителе в зоне работ и с destination === null', () => {
+  it('стройка идёт только при строителе в зоне работ и с destination === undefined', () => {
     const world = freshWorld();
     world.gold.player = 500;
     const builder = spawnUnit(world, 'player', 'builder', 4, 58);
@@ -267,10 +267,10 @@ describe('Команда build и стройка', () => {
     updateConstruction(world, total / 2 - 1);
     expect(isBuildingComplete(building)).toBe(true);
     expect(building.progressSec).toBe(total);
-    expect(a.buildTargetId).toBeNull();
-    expect(b.buildTargetId).toBeNull();
-    expect(a.destination).toBeNull();
-    expect(b.destination).toBeNull();
+    expect(a.buildTargetId).toBeUndefined();
+    expect(b.buildTargetId).toBeUndefined();
+    expect(a.destination).toBeUndefined();
+    expect(b.destination).toBeUndefined();
   });
 
   it('уход/смерть строителя сохраняют прогресс, resumeBuild продолжает', () => {
@@ -290,7 +290,7 @@ describe('Команда build и стройка', () => {
       col: 4,
       row: 56,
     });
-    expect(builder.buildTargetId).toBeNull();
+    expect(builder.buildTargetId).toBeUndefined();
     updateConstruction(world, 5);
     expect(building.progressSec).toBeCloseTo(3, 6);
     expect(isBuildingComplete(building)).toBe(false);
@@ -336,8 +336,8 @@ describe('Команда build и стройка', () => {
     building.hp = 0;
     updateCombat(world, STEP);
     expect(world.buildings.includes(building)).toBe(false);
-    expect(builder.buildTargetId).toBeNull();
-    expect(builder.destination).toBeNull();
+    expect(builder.buildTargetId).toBeUndefined();
+    expect(builder.destination).toBeUndefined();
     expect(world.blockedTiles.has(idx)).toBe(false);
     expect(world.events.some((e) => e.type === 'buildingDestroyed' && e.kind === 'barracks')).toBe(
       true,
@@ -431,7 +431,7 @@ describe('Шахта и контроль жилы', () => {
     enemy.hp = 0;
     updateCombat(world, STEP);
     recomputeControl(world);
-    expect(vein.controller).toBeNull();
+    expect(vein.controller).toBeUndefined();
   });
 
   it('разрушенная боем шахта снимает контроль и доход', () => {
@@ -444,7 +444,7 @@ describe('Шахта и контроль жилы', () => {
 
     mine.hp = 0;
     updateCombat(world, STEP);
-    expect(world.veins.find((v) => v.id === vein.id)?.controller).toBeNull();
+    expect(world.veins.find((v) => v.id === vein.id)?.controller).toBeUndefined();
     expect(world.incomePerSec.player).toBe(ECONOMY.castleIncomePerSec);
   });
 });
@@ -600,7 +600,7 @@ describe('Строитель', () => {
       unitIds: [builder.id],
       targetId: enemy.id,
     });
-    expect(builder.attackTargetId).toBeNull();
+    expect(builder.attackTargetId).toBeUndefined();
 
     applyCommand(world, {
       type: 'attackMove',
@@ -609,7 +609,7 @@ describe('Строитель', () => {
       col: 33,
       row: 30,
     });
-    expect(builder.destination).not.toBeNull();
+    expect(builder.destination).not.toBeUndefined();
     expect(builder.attackMove).toBe(false);
 
     applyCommand(world, {
@@ -617,7 +617,7 @@ describe('Строитель', () => {
       player: 'player',
       unitIds: [builder.id],
     });
-    expect(builder.destination).toBeNull();
+    expect(builder.destination).toBeUndefined();
   });
 
   it('строитель в смешанном отряде не получает attackTarget, бойцы получают', () => {
@@ -631,7 +631,7 @@ describe('Строитель', () => {
       unitIds: [builder.id, infantry.id],
       targetId: enemy.id,
     });
-    expect(builder.attackTargetId).toBeNull();
+    expect(builder.attackTargetId).toBeUndefined();
     expect(infantry.attackTargetId).toBe(enemy.id);
   });
 
@@ -646,7 +646,7 @@ describe('Строитель', () => {
       player: 'player',
       unitIds: [builder.id],
     });
-    expect(builder.buildTargetId).toBeNull();
+    expect(builder.buildTargetId).toBeUndefined();
 
     applyCommand(world, {
       type: 'resumeBuild',
@@ -662,7 +662,7 @@ describe('Строитель', () => {
       col: 4,
       row: 56,
     });
-    expect(builder.buildTargetId).toBeNull();
+    expect(builder.buildTargetId).toBeUndefined();
   });
 
   it('занимает слот лимита армии и нанимается только в замке', () => {
@@ -784,8 +784,8 @@ describe('ИИ: строитель, постройки и параллельны
 
     // Достраиваем вручную и освобождаем строителя.
     site.complete = true;
-    builder.buildTargetId = null;
-    builder.destination = null;
+    builder.buildTargetId = undefined;
+    builder.destination = undefined;
 
     // Занимаем целевые жилы шахтами, чтобы следующей задачей стали казармы.
     for (const veinId of ai.targetVeinIds) {
@@ -917,8 +917,8 @@ describe('ИИ: строитель, постройки и параллельны
     placed.complete = true;
     const builder = ok.world.units.find((u) => u.owner === 'ai' && u.type === 'builder');
     if (builder) {
-      builder.buildTargetId = null;
-      builder.destination = null;
+      builder.buildTargetId = undefined;
+      builder.destination = undefined;
     }
     expect(findBuildCommand(aiTick(ok.world, ok.ai))).toBeUndefined();
   });
@@ -1005,8 +1005,8 @@ describe('Строители на настоящем движении', () => {
     while (!isBuildingComplete(building) && world.timeSec < 60) updateWorld(world, STEP);
     expect(isBuildingComplete(building)).toBe(true);
     for (const builder of builders) {
-      expect(builder.buildTargetId).toBeNull();
-      expect(builder.destination).toBeNull();
+      expect(builder.buildTargetId).toBeUndefined();
+      expect(builder.destination).toBeUndefined();
     }
   });
 
@@ -1032,7 +1032,7 @@ describe('Строители на настоящем движении', () => {
       builderIds: [builder.id],
       buildingId: site.id,
     });
-    expect(builder.buildTargetId).toBeNull();
-    expect(builder.destination).toBeNull();
+    expect(builder.buildTargetId).toBeUndefined();
+    expect(builder.destination).toBeUndefined();
   });
 });

@@ -1,3 +1,4 @@
+import { len, max, min, round, setSize } from 'platform';
 import { BUILDINGS, BUILD_ORDER, HUD, PRODUCTION, UNIT_ORDER } from './constants';
 import { isProductionBuildingKind } from './construction';
 import type {
@@ -26,16 +27,16 @@ export type HudPanel =
   | {
       mode: 'recruit';
       unitTypes: readonly UnitType[];
-      /** Очередь выбранного здания; null — очередь замка. */
-      buildingId: number | null;
-      building: Building | null;
+      /** Очередь выбранного здания; undefined — очередь замка. */
+      buildingId: number | undefined;
+      building: Building | undefined;
       showQueue: boolean;
     }
   | {
       mode: 'build';
       buildKinds: readonly BuildableBuildingKind[];
-      buildingId: null;
-      building: null;
+      buildingId: undefined;
+      building: undefined;
       showQueue: false;
     };
 
@@ -52,28 +53,28 @@ export interface HudLayout {
   recruitPanel: ScreenRect;
   /** Область строки очереди/подсказки под верхним краем нижней панели. */
   queueArea: ScreenRect;
-  /** Очередь какого здания показывает панель: null — замка. */
-  buildingId: number | null;
+  /** Очередь какого здания показывает панель: undefined — замка. */
+  buildingId: number | undefined;
   selectionPanel: ScreenRect;
   buttons: HudButton[];
   queueSlots: ScreenRect[];
 }
 
 /** Найти живую свою постройку по id (для панели выделения и сноса). */
-export function findOwnAliveBuilding(world: World, id: number | null): Building | null {
-  if (id === null) return null;
+export function findOwnAliveBuilding(world: World, id: number | undefined): Building | undefined {
+  if (id === undefined) return undefined;
   for (const building of world.buildings) {
     if (building.id === id && building.owner === 'player' && building.hp > 0) return building;
   }
-  return null;
+  return undefined;
 }
 
 function createDefaultPanel(): HudPanel {
   return {
     mode: 'recruit',
     unitTypes: UNIT_ORDER,
-    buildingId: null,
-    building: null,
+    buildingId: undefined,
+    building: undefined,
     showQueue: true,
   };
 }
@@ -87,7 +88,7 @@ function createDefaultPanel(): HudPanel {
 export function resolveHudPanel(
   world: World,
   selectedIds: ReadonlySet<number>,
-  selectedBuildingId: number | null,
+  selectedBuildingId: number | undefined,
 ): HudPanel {
   const building = findOwnAliveBuilding(world, selectedBuildingId);
   if (building && isProductionBuildingKind(building.kind)) {
@@ -98,7 +99,7 @@ export function resolveHudPanel(
     return {
       mode: 'recruit',
       unitTypes,
-      buildingId: building.kind === 'castle' ? null : building.id,
+      buildingId: building.kind === 'castle' ? undefined : building.id,
       building,
       showQueue: building.kind === 'castle' || building.complete !== false,
     };
@@ -107,8 +108,8 @@ export function resolveHudPanel(
     return {
       mode: 'build',
       buildKinds: BUILD_ORDER,
-      buildingId: null,
-      building: null,
+      buildingId: undefined,
+      building: undefined,
       showQueue: false,
     };
   }
@@ -116,7 +117,7 @@ export function resolveHudPanel(
 }
 
 export function hasSelectedBuilder(world: World, selectedIds: ReadonlySet<number>): boolean {
-  if (selectedIds.size === 0) return false;
+  if (setSize(selectedIds) === 0) return false;
   for (const unit of world.units) {
     if (
       unit.owner === 'player' &&
@@ -140,14 +141,14 @@ export function computeHudLayout(
   viewportHeight: number,
   panel: HudPanel = createDefaultPanel(),
 ): HudLayout {
-  const buttonCount = panel.mode === 'recruit' ? panel.unitTypes.length : panel.buildKinds.length;
-  const buttonsWidth = buttonCount * HUD.buttonWidth + Math.max(0, buttonCount - 1) * HUD.buttonGap;
+  const buttonCount = panel.mode === 'recruit' ? len(panel.unitTypes) : len(panel.buildKinds);
+  const buttonsWidth = buttonCount * HUD.buttonWidth + max(0, buttonCount - 1) * HUD.buttonGap;
   const queueCount = PRODUCTION.queueSize;
   const queueWidth = queueCount * HUD.queueSlotWidth + (queueCount - 1) * HUD.queueSlotGap;
-  const contentWidth = Math.max(buttonsWidth, queueWidth);
+  const contentWidth = max(buttonsWidth, queueWidth);
   const recruitPanel: ScreenRect = {
-    x: Math.round((viewportWidth - contentWidth) / 2 - HUD.panelPadding),
-    y: Math.round(
+    x: round((viewportWidth - contentWidth) / 2 - HUD.panelPadding),
+    y: round(
       viewportHeight - HUD.bottomMargin - HUD.panelPadding * 2 - HUD.queueSlotHeight - HUD.queueGap - HUD.buttonHeight,
     ),
     width: contentWidth + HUD.panelPadding * 2,
@@ -160,7 +161,7 @@ export function computeHudLayout(
   if (panel.showQueue) {
     for (let i = 0; i < queueCount; i++) {
       queueSlots.push({
-        x: Math.round(queueStartX + i * (HUD.queueSlotWidth + HUD.queueSlotGap)),
+        x: round(queueStartX + i * (HUD.queueSlotWidth + HUD.queueSlotGap)),
         y: queueY,
         width: HUD.queueSlotWidth,
         height: HUD.queueSlotHeight,
@@ -182,7 +183,7 @@ export function computeHudLayout(
       kind: 'recruit' as const,
       unitType,
       rect: {
-        x: Math.round(buttonsStartX + i * (HUD.buttonWidth + HUD.buttonGap)),
+        x: round(buttonsStartX + i * (HUD.buttonWidth + HUD.buttonGap)),
         y: buttonsY,
         width: HUD.buttonWidth,
         height: HUD.buttonHeight,
@@ -193,7 +194,7 @@ export function computeHudLayout(
       kind: 'build' as const,
       buildingKind,
       rect: {
-        x: Math.round(buttonsStartX + i * (HUD.buttonWidth + HUD.buttonGap)),
+        x: round(buttonsStartX + i * (HUD.buttonWidth + HUD.buttonGap)),
         y: buttonsY,
         width: HUD.buttonWidth,
         height: HUD.buttonHeight,
@@ -228,7 +229,7 @@ export function computeHudLayout(
   let minimapY = viewportHeight - HUD.bottomMargin - HUD.minimapHeight;
   // На узких вьюпортах миникарта пересекается с панелью найма по X — поднимаем её выше панели.
   if (HUD.sideMargin + HUD.minimapWidth > recruitPanel.x) {
-    minimapY = Math.max(
+    minimapY = max(
       HUD.topMargin,
       recruitPanel.y - HUD.hintGap - HUD.minimapPanelPadding - HUD.minimapHeight,
     );
@@ -240,10 +241,10 @@ export function computeHudLayout(
     height: HUD.minimapHeight,
   };
   const timerPanel: ScreenRect = {
-    x: Math.max(
+    x: max(
       HUD.sideMargin,
-      Math.min(
-        Math.round((viewportWidth - HUD.timerPanelWidth) / 2),
+      min(
+        round((viewportWidth - HUD.timerPanelWidth) / 2),
         helpButton.x - HUD.topButtonGap - HUD.timerPanelWidth,
       ),
     ),
@@ -252,23 +253,23 @@ export function computeHudLayout(
     height: HUD.timerPanelHeight,
   };
 
-  const outcomeWidth = Math.max(
+  const outcomeWidth = max(
     0,
-    Math.min(HUD.outcomePanelWidth, viewportWidth - HUD.sideMargin * 2),
+    min(HUD.outcomePanelWidth, viewportWidth - HUD.sideMargin * 2),
   );
-  const outcomeHeight = Math.max(0, Math.min(HUD.outcomePanelHeight, viewportHeight));
+  const outcomeHeight = max(0, min(HUD.outcomePanelHeight, viewportHeight));
   const outcomePanel: ScreenRect = {
-    x: Math.round((viewportWidth - outcomeWidth) / 2),
-    y: Math.max(0, Math.round((viewportHeight - outcomeHeight) / 2)),
+    x: round((viewportWidth - outcomeWidth) / 2),
+    y: max(0, round((viewportHeight - outcomeHeight) / 2)),
     width: outcomeWidth,
     height: outcomeHeight,
   };
-  const restartWidth = Math.max(
+  const restartWidth = max(
     0,
-    Math.min(HUD.outcomeButtonWidth, outcomePanel.width - HUD.panelPadding * 2),
+    min(HUD.outcomeButtonWidth, outcomePanel.width - HUD.panelPadding * 2),
   );
   const restartButton: ScreenRect = {
-    x: Math.round(outcomePanel.x + (outcomePanel.width - restartWidth) / 2),
+    x: round(outcomePanel.x + (outcomePanel.width - restartWidth) / 2),
     y: outcomePanel.y + outcomePanel.height - HUD.panelPadding - HUD.outcomeButtonHeight,
     width: restartWidth,
     height: HUD.outcomeButtonHeight,
@@ -291,7 +292,7 @@ export function computeHudLayout(
     restartButton,
     recruitPanel,
     queueArea,
-    buildingId: panel.mode === 'recruit' ? panel.buildingId : null,
+    buildingId: panel.mode === 'recruit' ? panel.buildingId : undefined,
     selectionPanel: {
       x: viewportWidth - HUD.sideMargin - HUD.selectionPanelWidth,
       y: HUD.topMargin + HUD.topButtonHeight + HUD.topButtonGap,
@@ -319,7 +320,7 @@ export function selectionPanelMetrics(typeCount: number): SelectionPanelMetrics 
   const barY =
     linesTop +
     lines * HUD.selectionLineHeightPx +
-    Math.round((HUD.selectionHpRowPx - HUD.hpBarHeightPx) / 2);
+    round((HUD.selectionHpRowPx - HUD.hpBarHeightPx) / 2);
   const height = linesTop + lines * HUD.selectionLineHeightPx + HUD.selectionHpRowPx + HUD.panelPadding;
   return { lines, linesTop, barY, height };
 }
@@ -333,7 +334,7 @@ export interface BuildingPanelMetrics {
   hpOffsetY: number;
   barOffsetY: number;
   height: number;
-  demolishButton: ScreenRect | null;
+  demolishButton: ScreenRect | undefined;
 }
 
 /** Раскладка панели выбранной постройки (статус, HP, кнопка «Снести»). */
@@ -347,7 +348,7 @@ export function buildingSelectionPanelMetrics(
   const barOffsetY =
     linesTop +
     2 * HUD.selectionLineHeightPx +
-    Math.round((HUD.selectionHpRowPx - HUD.hpBarHeightPx) / 2);
+    round((HUD.selectionHpRowPx - HUD.hpBarHeightPx) / 2);
   const baseHeight =
     linesTop + 2 * HUD.selectionLineHeightPx + HUD.selectionHpRowPx + HUD.panelPadding;
   const demolishButton = canDemolishBuilding(building)
@@ -357,7 +358,7 @@ export function buildingSelectionPanelMetrics(
         width: rect.width - HUD.panelPadding * 2,
         height: HUD.topButtonHeight,
       }
-    : null;
+    : undefined;
   const height = demolishButton
     ? baseHeight + HUD.topButtonHeight + HUD.panelPadding
     : baseHeight;
@@ -378,15 +379,15 @@ export function buildingSelectionPanelHeight(building: Building): number {
 export function selectionPanelHeight(
   world: World,
   selectedIds: ReadonlySet<number>,
-  selectedBuildingId: number | null = null,
+  selectedBuildingId: number | undefined = undefined,
 ): number {
   const building = findOwnAliveBuilding(world, selectedBuildingId);
   if (building) return buildingSelectionPanelHeight(building);
-  if (selectedIds.size === 0) return 0;
+  if (setSize(selectedIds) === 0) return 0;
   const types = new Set<UnitType>();
   for (const unit of world.units) {
     if (unit.owner === 'player' && unit.hp > 0 && selectedIds.has(unit.id)) types.add(unit.type);
   }
-  if (types.size === 0) return 0;
-  return selectionPanelMetrics(types.size).height;
+  if (setSize(types) === 0) return 0;
+  return selectionPanelMetrics(setSize(types)).height;
 }

@@ -27,7 +27,7 @@ describe('Pathfinding: A* и flow field', () => {
     const start: TilePoint = { col: 50, row: 18 };
     const goal: TilePoint = { col: 70, row: 18 };
     const path = findPath(map, start, goal);
-    expect(path).not.toBeNull();
+    expect(path).not.toBeUndefined();
     if (!path) return;
     expect(path[0]).toEqual(start);
     expect(path[path.length - 1]).toEqual(goal);
@@ -41,14 +41,14 @@ describe('Pathfinding: A* и flow field', () => {
     expect(path.length).toBeLessThan(200);
   });
 
-  it('A* возвращает null для недостижимой цели (вода, лес, blocked)', () => {
-    expect(findPath(map, { col: 50, row: 18 }, { col: 59, row: 30 })).toBeNull();
-    expect(findPath(map, { col: 50, row: 18 }, { col: 20, row: 12 })).toBeNull();
+  it('A* возвращает undefined для недостижимой цели (вода, лес, blocked)', () => {
+    expect(findPath(map, { col: 50, row: 18 }, { col: 59, row: 30 })).toBeUndefined();
+    expect(findPath(map, { col: 50, row: 18 }, { col: 20, row: 12 })).toBeUndefined();
     const blocked = new Set<number>();
     for (let row = 0; row < map.rows; row++) {
       blocked.add(tileIndex(map, 60, row));
     }
-    expect(findPath(map, { col: 50, row: 18 }, { col: 70, row: 18 }, blocked)).toBeNull();
+    expect(findPath(map, { col: 50, row: 18 }, { col: 70, row: 18 }, blocked)).toBeUndefined();
   });
 
   it('FlowField: расстояния убывают к цели по мосту, nextStep доводит до цели', () => {
@@ -56,14 +56,14 @@ describe('Pathfinding: A* и flow field', () => {
     const field = new FlowField(map, [goal]);
     expect(field.isReachable(50, 18)).toBe(true);
     expect(field.distAt(goal.col, goal.row)).toBe(0);
-    expect(field.nextStep(goal.col, goal.row)).toBeNull();
+    expect(field.nextStep(goal.col, goal.row)).toBeUndefined();
 
     let current: TilePoint = { col: 50, row: 18 };
     let steps = 0;
     let prevDist = field.distAt(current.col, current.row);
     while (current.col !== goal.col || current.row !== goal.row) {
       const next = field.nextStep(current.col, current.row);
-      expect(next, `тупик в (${current.col},${current.row})`).not.toBeNull();
+      expect(next, `тупик в (${current.col},${current.row})`).not.toBeUndefined();
       if (!next) return;
       expect(isWalkable(map, next.col, next.row)).toBe(true);
       const dist = field.distAt(next.col, next.row);
@@ -81,10 +81,10 @@ describe('Pathfinding: A* и flow field', () => {
     const small = makePlainMap(3, 3);
     const blocked = new Set([tileIndex(small, 1, 0), tileIndex(small, 0, 1)]);
     // Из (0,0) в (1,1) можно только диагональю, но обе ортогональные клетки заняты.
-    expect(findPath(small, { col: 0, row: 0 }, { col: 1, row: 1 }, blocked)).toBeNull();
+    expect(findPath(small, { col: 0, row: 0 }, { col: 1, row: 1 }, blocked)).toBeUndefined();
     const field = new FlowField(small, [{ col: 1, row: 1 }], blocked);
     expect(field.distAt(0, 0)).toBe(Infinity);
-    expect(field.nextStep(0, 0)).toBeNull();
+    expect(field.nextStep(0, 0)).toBeUndefined();
 
     // С одним свободным ортогональным проходом путь идёт в обход, а не по диагонали.
     const singleBlocked = new Set([tileIndex(small, 1, 0)]);
@@ -114,7 +114,7 @@ describe('Pathfinding: A* и flow field', () => {
     const target: TilePoint = { col: 9, row: 9 };
     const closed = new FlowField(room, [target], wall);
     expect(closed.isReachable(0, 0)).toBe(false);
-    expect(findPath(room, { col: 0, row: 0 }, target, wall)).toBeNull();
+    expect(findPath(room, { col: 0, row: 0 }, target, wall)).toBeUndefined();
 
     // Разрушена одна секция стены — поле перестраивается без неё.
     const opened = new Set(wall);
@@ -122,7 +122,7 @@ describe('Pathfinding: A* и flow field', () => {
     const field = new FlowField(room, [target], opened);
     expect(field.isReachable(0, 0)).toBe(true);
     const path = findPath(room, { col: 0, row: 0 }, target, opened);
-    expect(path).not.toBeNull();
+    expect(path).not.toBeUndefined();
     if (path) {
       expectValidPath(room, path, opened);
       expect(path.some((t) => t.col === 5 && t.row === 5)).toBe(true);

@@ -13,7 +13,7 @@ export function hasCastle(world: World, owner: PlayerId): boolean {
  * есть хотя бы один его живой юнит; если в радиусе есть юниты обоих игроков —
  * жила нейтральна (спека §6).
  */
-function computeVeinController(world: World, veinCol: number, veinRow: number): PlayerId | null {
+function computeVeinController(world: World, veinCol: number, veinRow: number): PlayerId | undefined {
   // Достроенная шахта на клетке жилы принудительно удерживает контроль за своим владельцем.
   for (const building of world.buildings) {
     if (
@@ -38,11 +38,11 @@ function computeVeinController(world: World, veinCol: number, veinRow: number): 
     if (dx * dx + dy * dy > radiusSq) continue;
     if (unit.owner === 'player') playerNear = true;
     else aiNear = true;
-    if (playerNear && aiNear) return null;
+    if (playerNear && aiNear) return undefined;
   }
   if (playerNear) return 'player';
   if (aiNear) return 'ai';
-  return null;
+  return undefined;
 }
 
 /** Пересчитать контроллеров всех жил и доход/сек каждого игрока. */

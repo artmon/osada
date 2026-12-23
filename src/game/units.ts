@@ -1,3 +1,4 @@
+import { abs, floor, hypot, INF, len, min, sqrt } from 'platform';
 import { COMBAT, PATHFINDING, UNIT_MOVEMENT, UNITS, WORLD } from './constants';
 import { isWalkable, nearestWalkable, tileIndex } from './map';
 import { canStep, findPath } from './pathfinding';
@@ -5,31 +6,31 @@ import type { PlayerId, TilePoint, Unit, UnitType } from './types';
 import type { World } from './world';
 
 /** Создать юнита в центре клетки (col, row). */
-export function spawnUnit(world: World, owner: PlayerId, type: UnitType, col: number, row: number): Unit {
-  const stats = UNITS[type];
+export function spawnUnit(world: World, owner: PlayerId, unitType: UnitType, col: number, row: number): Unit {
+  const stats = UNITS[unitType];
   const unit: Unit = {
     id: world.nextId++,
     owner,
-    type,
+    type: unitType,
     x: (col + 0.5) * WORLD.tileSize,
     y: (row + 0.5) * WORLD.tileSize,
     hp: stats.hp,
     maxHp: stats.hp,
-    destination: null,
-    attackTargetId: null,
+    destination: undefined,
+    attackTargetId: undefined,
     attackMove: false,
-    attackMoveDestination: null,
-    autoTargetId: null,
-    idleAnchor: null,
+    attackMoveDestination: undefined,
+    autoTargetId: undefined,
+    idleAnchor: undefined,
     attackFlashTtl: 0,
     attackFlashX: 0,
     attackFlashY: 0,
     usePath: false,
-    path: null,
+    path: undefined,
     pathIndex: 0,
-    pathGoal: null,
-    buildTargetId: null,
-    settleBestTiles: Infinity,
+    pathGoal: undefined,
+    buildTargetId: undefined,
+    settleBestTiles: INF,
     settleTimerSec: 0,
   };
   world.units.push(unit);
@@ -49,15 +50,15 @@ export function updateUnits(world: World, dt: number): void {
 /** Сбросить индивидуальный маршрут (при новом приказе, стопе или гибели цели). */
 export function clearUnitPath(unit: Unit): void {
   unit.usePath = false;
-  unit.path = null;
+  unit.path = undefined;
   unit.pathIndex = 0;
-  unit.pathGoal = null;
+  unit.pathGoal = undefined;
   resetSettle(unit);
 }
 
 /** Начать отсчёт прибытия в толпе заново (новый приказ, погоня или перенос цели). */
 function resetSettle(unit: Unit): void {
-  unit.settleBestTiles = Infinity;
+  unit.settleBestTiles = INF;
   unit.settleTimerSec = 0;
 }
 
@@ -67,15 +68,15 @@ function resetSettle(unit: Unit): void {
  * проходимую клетку. Маршруты, которых стройка не задела, остаются.
  */
 export function revalidateUnitRoutes(world: World): void {
-  const retarget = (point: TilePoint): TilePoint | null =>
+  const retarget = (point: TilePoint): TilePoint | undefined =>
     isWalkable(world.map, point.col, point.row, world.blockedTiles)
       ? point
       : nearestWalkable(world.map, point.col, point.row, world.blockedTiles);
   for (const unit of world.units) {
     if (unit.path?.some((cell) => !isWalkable(world.map, cell.col, cell.row, world.blockedTiles))) {
-      unit.path = null;
+      unit.path = undefined;
       unit.pathIndex = 0;
-      unit.pathGoal = null;
+      unit.pathGoal = undefined;
     }
     if (unit.destination) {
       const destination = retarget(unit.destination);
@@ -100,13 +101,13 @@ function countGroups(world: World): Map<number, number> {
 function moveUnits(world: World, dt: number): void {
   const groups = countGroups(world);
   let fields = 0;
-  for (const size of groups.values()) if (size >= PATHFINDING.flowFieldMinGroup) fields++;
+  for (const [, size] of groups) if (size >= PATHFINDING.flowFieldMinGroup) fields++;
   world.fieldCache.reserve(fields);
 
   for (const unit of world.units) {
     const destination = unit.destination;
     if (!destination) {
-      if (unit.usePath || unit.path !== null) clearUnitPath(unit);
+      if (unit.usePath || unit.path !== undefined) clearUnitPath(unit);
       continue;
     }
     if (unit.usePath || followsOwnPath(unit, destination)) {
@@ -128,8 +129,8 @@ function moveUnits(world: World, dt: number): void {
 
 function followsOwnPath(unit: Unit, destination: TilePoint): boolean {
   return (
-    unit.path !== null &&
-    unit.pathGoal !== null &&
+    unit.path !== undefined &&
+    unit.pathGoal !== undefined &&
     unit.pathGoal.col === destination.col &&
     unit.pathGoal.row === destination.row
   );
@@ -141,8 +142,8 @@ function isGoalCrowded(world: World, unit: Unit, destination: TilePoint): boolea
   return world.units.some(
     (other) =>
       (other === unit || other.hp > 0) &&
-      Math.floor(other.x / tile) === destination.col &&
-      Math.floor(other.y / tile) === destination.row,
+      floor(other.x / tile) === destination.col &&
+      floor(other.y / tile) === destination.row,
   );
 }
 
@@ -178,16 +179,16 @@ function settleInCrowd(
 function finishOrder(unit: Unit): void {
   if (!unit.usePath) {
     unit.attackMove = false;
-    unit.attackMoveDestination = null;
+    unit.attackMoveDestination = undefined;
   }
-  unit.destination = null;
+  unit.destination = undefined;
   clearUnitPath(unit);
 }
 
 function moveUnitByFlowField(world: World, unit: Unit, destination: TilePoint, dt: number): void {
   const tile = WORLD.tileSize;
-  const col = Math.floor(unit.x / tile);
-  const row = Math.floor(unit.y / tile);
+  const col = floor(unit.x / tile);
+  const row = floor(unit.y / tile);
   if (!isWalkable(world.map, col, row, world.blockedTiles)) {
     finishOrder(unit);
     return;
@@ -205,20 +206,20 @@ function moveUnitByFlowField(world: World, unit: Unit, destination: TilePoint, d
     targetCol = destination.col;
     targetRow = destination.row;
   } else {
-    const next = field.nextStep(col, row);
-    if (!next) {
+    const nextCell = field.nextStep(col, row);
+    if (!nextCell) {
       finishOrder(unit);
       return;
     }
-    targetCol = next.col;
-    targetRow = next.row;
+    targetCol = nextCell.col;
+    targetRow = nextCell.row;
   }
 
   const targetX = (targetCol + 0.5) * tile;
   const targetY = (targetRow + 0.5) * tile;
   const dx = targetX - unit.x;
   const dy = targetY - unit.y;
-  const distance = Math.hypot(dx, dy);
+  const distance = hypot(dx, dy);
   const step = UNITS[unit.type].speedTilesPerSec * tile * dt;
   const remainingTiles = distance / tile + field.distAt(targetCol, targetRow);
   if (settleInCrowd(world, unit, destination, remainingTiles, dt)) return;
@@ -227,7 +228,7 @@ function moveUnitByFlowField(world: World, unit: Unit, destination: TilePoint, d
     unit.x = targetX;
     unit.y = targetY;
     if (targetCol === destination.col && targetRow === destination.row) {
-      unit.destination = null;
+      unit.destination = undefined;
     }
   } else {
     unit.x += (dx / distance) * step;
@@ -238,7 +239,7 @@ function moveUnitByFlowField(world: World, unit: Unit, destination: TilePoint, d
 function stepToward(unit: Unit, targetX: number, targetY: number, step: number): number {
   const dx = targetX - unit.x;
   const dy = targetY - unit.y;
-  const distance = Math.hypot(dx, dy);
+  const distance = hypot(dx, dy);
   if (distance <= step || distance < 0.001) {
     unit.x = targetX;
     unit.y = targetY;
@@ -255,7 +256,7 @@ function buildPath(world: World, unit: Unit, col: number, row: number, destinati
   if (!path) return false;
   unit.path = path;
   unit.pathGoal = { col: destination.col, row: destination.row };
-  unit.pathIndex = path.length > 1 ? 1 : 0;
+  unit.pathIndex = len(path) > 1 ? 1 : 0;
   return true;
 }
 
@@ -271,58 +272,58 @@ function moveUnitAlongPath(world: World, unit: Unit, dt: number): void {
     clearUnitPath(unit);
     return;
   }
-  const col = Math.floor(unit.x / tile);
-  const row = Math.floor(unit.y / tile);
+  const col = floor(unit.x / tile);
+  const row = floor(unit.y / tile);
   if (!followsOwnPath(unit, destination) && !buildPath(world, unit, col, row, destination)) {
     finishOrder(unit);
     return;
   }
 
-  let next = nextPathCell(unit, col, row);
+  let nextCell = nextPathCell(unit, col, row);
   const reachable =
-    next !== null &&
-    ((next.col === col && next.row === row) ||
-      (Math.abs(next.col - col) <= 1 &&
-        Math.abs(next.row - row) <= 1 &&
-        canStep(world.map, world.blockedTiles, col, row, next.col - col, next.row - row)));
+    nextCell !== undefined &&
+    ((nextCell.col === col && nextCell.row === row) ||
+      (abs(nextCell.col - col) <= 1 &&
+        abs(nextCell.row - row) <= 1 &&
+        canStep(world.map, world.blockedTiles, col, row, nextCell.col - col, nextCell.row - row)));
   if (!reachable) {
     if (!buildPath(world, unit, col, row, destination)) {
       finishOrder(unit);
       return;
     }
-    next = nextPathCell(unit, col, row);
+    nextCell = nextPathCell(unit, col, row);
   }
-  if (!next) return;
-  if (settleInCrowd(world, unit, destination, remainingPathTiles(unit, next), dt)) return;
+  if (!nextCell) return;
+  if (settleInCrowd(world, unit, destination, remainingPathTiles(unit, nextCell), dt)) return;
 
   const step = UNITS[unit.type].speedTilesPerSec * tile * dt;
-  const left = stepToward(unit, (next.col + 0.5) * tile, (next.row + 0.5) * tile, step);
-  if (left === 0 && next.col === destination.col && next.row === destination.row) {
-    unit.destination = null;
+  const left = stepToward(unit, (nextCell.col + 0.5) * tile, (nextCell.row + 0.5) * tile, step);
+  if (left === 0 && nextCell.col === destination.col && nextCell.row === destination.row) {
+    unit.destination = undefined;
     clearUnitPath(unit);
   }
 }
 
 /** Следующая клетка маршрута; клетка, в которой юнит уже стоит, пропускается, кроме последней. */
-function nextPathCell(unit: Unit, col: number, row: number): TilePoint | null {
+function nextPathCell(unit: Unit, col: number, row: number): TilePoint | undefined {
   const path = unit.path;
-  if (!path || path.length === 0) return null;
-  while (unit.pathIndex < path.length - 1) {
+  if (!path || len(path) === 0) return undefined;
+  while (unit.pathIndex < len(path) - 1) {
     const cell = path[unit.pathIndex];
     if (cell.col !== col || cell.row !== row) break;
     unit.pathIndex++;
   }
-  return path[unit.pathIndex] ?? null;
+  return path[unit.pathIndex];
 }
 
 /** Остаток маршрута в клетках; Infinity, если до цели ещё заведомо дальше settleRadiusTiles. */
-function remainingPathTiles(unit: Unit, next: TilePoint): number {
+function remainingPathTiles(unit: Unit, nextCell: TilePoint): number {
   const path = unit.path;
-  if (!path || path.length - 1 - unit.pathIndex > UNIT_MOVEMENT.settleRadiusTiles) return Infinity;
+  if (!path || len(path) - 1 - unit.pathIndex > UNIT_MOVEMENT.settleRadiusTiles) return INF;
   const tile = WORLD.tileSize;
-  let tiles = Math.hypot((next.col + 0.5) * tile - unit.x, (next.row + 0.5) * tile - unit.y) / tile;
-  for (let i = unit.pathIndex + 1; i < path.length; i++) {
-    tiles += Math.hypot(path[i].col - path[i - 1].col, path[i].row - path[i - 1].row);
+  let tiles = hypot((nextCell.col + 0.5) * tile - unit.x, (nextCell.row + 0.5) * tile - unit.y) / tile;
+  for (let i = unit.pathIndex + 1; i < len(path); i++) {
+    tiles += hypot(path[i].col - path[i - 1].col, path[i].row - path[i - 1].row);
   }
   return tiles;
 }
@@ -334,16 +335,16 @@ function remainingPathTiles(unit: Unit, next: TilePoint): number {
 export function stepIdleUnit(world: World, unit: Unit, targetX: number, targetY: number, dt: number): void {
   const tile = WORLD.tileSize;
   const anchor = unit.idleAnchor ?? { x: unit.x, y: unit.y };
-  const distance = Math.hypot(targetX - unit.x, targetY - unit.y);
+  const distance = hypot(targetX - unit.x, targetY - unit.y);
   if (distance < 0.001) return;
-  const step = Math.min(distance, UNITS[unit.type].speedTilesPerSec * tile * dt);
+  const step = min(distance, UNITS[unit.type].speedTilesPerSec * tile * dt);
   const x = unit.x + ((targetX - unit.x) / distance) * step;
   const y = unit.y + ((targetY - unit.y) / distance) * step;
-  if (Math.hypot(x - anchor.x, y - anchor.y) > COMBAT.idleLeashTiles * tile) return;
-  const col = Math.floor(unit.x / tile);
-  const row = Math.floor(unit.y / tile);
-  const dc = Math.floor(x / tile) - col;
-  const dr = Math.floor(y / tile) - row;
+  if (hypot(x - anchor.x, y - anchor.y) > COMBAT.idleLeashTiles * tile) return;
+  const col = floor(unit.x / tile);
+  const row = floor(unit.y / tile);
+  const dc = floor(x / tile) - col;
+  const dr = floor(y / tile) - row;
   if ((dc !== 0 || dr !== 0) && !canStep(world.map, world.blockedTiles, col, row, dc, dr)) return;
   unit.idleAnchor = anchor;
   unit.x = x;
@@ -353,9 +354,9 @@ export function stepIdleUnit(world: World, unit: Unit, targetX: number, targetY:
 function applySeparation(world: World): void {
   const units = world.units;
   const tile = WORLD.tileSize;
-  for (let i = 0; i < units.length; i++) {
+  for (let i = 0; i < len(units); i++) {
     const a = units[i];
-    for (let j = i + 1; j < units.length; j++) {
+    for (let j = i + 1; j < len(units); j++) {
       const b = units[j];
       const minDist = (UNITS[a.type].radiusTiles + UNITS[b.type].radiusTiles) * tile;
       const dx = b.x - a.x;
@@ -371,7 +372,7 @@ function applySeparation(world: World): void {
         ny = 0;
         dist = 0;
       } else {
-        dist = Math.sqrt(distSq);
+        dist = sqrt(distSq);
         nx = dx / dist;
         ny = dy / dist;
       }
@@ -392,8 +393,8 @@ function headingApart(a: Unit, b: Unit): boolean {
 }
 
 function canStandAt(world: World, x: number, y: number): boolean {
-  const col = Math.floor(x / WORLD.tileSize);
-  const row = Math.floor(y / WORLD.tileSize);
+  const col = floor(x / WORLD.tileSize);
+  const row = floor(y / WORLD.tileSize);
   return isWalkable(world.map, col, row, world.blockedTiles);
 }
 

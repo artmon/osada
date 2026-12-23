@@ -25,12 +25,12 @@ const MIN_INTERVAL_SEC: Record<SoundId, number> = {
   defeat: 0,
 };
 
-/** Событие симуляции → звук (null — событие без звука). */
-export function soundForEvent(event: SimEvent): SoundId | null {
+/** Событие симуляции → звук (undefined — событие без звука). */
+export function soundForEvent(event: SimEvent): SoundId | undefined {
   switch (event.type) {
     case 'unitReady':
       // Двойной «бип» — только для готового юнита игрока.
-      return event.owner === 'player' ? 'unitReady' : null;
+      return event.owner === 'player' ? 'unitReady' : undefined;
     case 'archerShot':
       return 'archerShot';
     case 'meleeHit':
@@ -101,9 +101,9 @@ function fillNoise(data: Float32Array): void {
  * огибающими, без файлов. AudioContext создаётся по первому жесту пользователя.
  */
 export class Sfx {
-  private ctx: AudioContext | null = null;
-  private master: GainNode | null = null;
-  private noiseBuffer: AudioBuffer | null = null;
+  private ctx: AudioContext | undefined = undefined;
+  private master: GainNode | undefined = undefined;
+  private noiseBuffer: AudioBuffer | undefined = undefined;
   private mutedFlag = false;
   private readonly gate = new SoundGate();
 

@@ -106,9 +106,9 @@ function hpColor(ratio: number): string {
 }
 
 function unitStateText(unit: Unit): string {
-  if (unit.buildTargetId !== null) return 'строит';
-  if (unit.attackTargetId !== null || unit.autoTargetId !== null) return 'атакует';
-  if (unit.destination !== null) return 'движется';
+  if (unit.buildTargetId !== undefined) return 'строит';
+  if (unit.attackTargetId !== undefined || unit.autoTargetId !== undefined) return 'атакует';
+  if (unit.destination !== undefined) return 'движется';
   return 'бездействует';
 }
 
@@ -197,7 +197,7 @@ export class HudLayer {
     layout: HudLayout,
     world: World,
     selectedIds: ReadonlySet<number>,
-    selectedBuildingId: number | null,
+    selectedBuildingId: number | undefined,
     attackMoveMode: boolean,
     paused = false,
     muted = false,
@@ -213,7 +213,7 @@ export class HudLayer {
     this.drawTopButton(ctx, layout.pauseButton, paused ? 'Продолжить' : 'Пауза', paused);
     this.drawHint(ctx, layout, attackMoveMode);
     if (paused && world.outcome === 'playing') this.drawPaused(ctx, viewportWidth, viewportHeight);
-    if (selectedIds.size > 0 || selectedBuildingId !== null) {
+    if (selectedIds.size > 0 || selectedBuildingId !== undefined) {
       this.drawSelectionPanel(ctx, layout.selectionPanel, world, selectedIds, selectedBuildingId);
     }
     if (world.outcome !== 'playing') {
@@ -359,14 +359,14 @@ export class HudLayer {
   private drawRecruitPanel(ctx: CanvasRenderingContext2D, layout: HudLayout, world: World): void {
     drawPanel(ctx, layout.recruitPanel);
     const selectedBuilding =
-      layout.buildingId !== null ? findOwnAliveBuilding(world, layout.buildingId) : null;
-    const queue = layout.buildingId === null ? world.queues.player : selectedBuilding?.queue ?? null;
+      layout.buildingId !== undefined ? findOwnAliveBuilding(world, layout.buildingId) : undefined;
+    const queue = layout.buildingId === undefined ? world.queues.player : selectedBuilding?.queue;
 
     if (layout.queueSlots.length > 0 && queue) {
       // Очередь из 5 слотов; слот 0 — текущий заказ с прогрессом.
       for (let i = 0; i < layout.queueSlots.length; i++) {
         const slot = layout.queueSlots[i];
-        const orderType = i < queue.orders.length ? queue.orders[i] : null;
+        const orderType = i < queue.orders.length ? queue.orders[i] : undefined;
         if (orderType) {
           drawButton(ctx, slot, 'normal', HUD.slotCornerRadius);
         } else {
@@ -508,7 +508,7 @@ export class HudLayer {
     rect: ScreenRect,
     world: World,
     selectedIds: ReadonlySet<number>,
-    selectedBuildingId: number | null,
+    selectedBuildingId: number | undefined,
   ): void {
     const building = findOwnAliveBuilding(world, selectedBuildingId);
     if (building) {

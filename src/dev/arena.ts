@@ -146,7 +146,7 @@ function countAlive(world: World, owner: PlayerId): number {
 
 let lastTime = performance.now();
 let accumulator = 0;
-let finishedAtSec: number | null = null;
+let finishedAtSec: number | undefined = undefined;
 let frames = 0;
 let fpsWindowStart = lastTime;
 let fps = 0;
@@ -175,7 +175,7 @@ function frame(now: number): void {
     world,
     fog,
     noSelection,
-    null,
+    undefined,
     computeHudLayout(viewportWidth, viewportHeight),
   );
   renderMsSum += performance.now() - renderStart;
@@ -195,9 +195,9 @@ function frame(now: number): void {
   }
 
   if (player === 0 || enemy === 0) {
-    if (finishedAtSec === null) finishedAtSec = world.timeSec;
+    if (finishedAtSec === undefined) finishedAtSec = world.timeSec;
     else if (world.timeSec - finishedAtSec > RESTART_DELAY_SEC) {
-      finishedAtSec = null;
+      finishedAtSec = undefined;
       battle = startBattle();
     }
   }

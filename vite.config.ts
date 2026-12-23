@@ -1,4 +1,5 @@
 import { defineConfig } from 'vitest/config';
+import { fileURLToPath } from 'node:url';
 import { VitePWA } from 'vite-plugin-pwa';
 
 export default defineConfig(({ command, isPreview }) => ({
@@ -6,6 +7,12 @@ export default defineConfig(({ command, isPreview }) => ({
   base: command === 'build' || isPreview ? '/osada/' : '/',
   build: {
     target: 'es2022',
+  },
+  resolve: {
+    // Платформенный слой логики: у веба и Roblox свои реализации (см. src/platform/web.ts).
+    alias: {
+      platform: fileURLToPath(new URL('./src/platform/web.ts', import.meta.url)),
+    },
   },
   plugins: [
     VitePWA({

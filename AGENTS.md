@@ -1,6 +1,6 @@
 # AGENTS.md
 
-«Осада» — браузерная мини-RTS (PWA): 1 игрок против AI, средневековье, вид сверху. Отдельный проект (не связан с `../rts-game`). Полная спека и правила — `.claude/siege-rts.md`; расширение «строитель, казармы/конюшня/мастерская, шахты» — `.claude/stroitelstvo-shakhty-i-novye-zdaniya.md`. При изменении правил или чисел сначала правится спека, потом код. Интерфейс игры на русском.
+«Осада» — браузерная мини-RTS (PWA): 1 игрок против AI, средневековье, вид сверху. Отдельный проект (не связан с `../rts-game`). Полная спека и правила — `.claude/siege-rts.md`; расширение «строитель, казармы/конюшня/мастерская, шахты» — `.claude/stroitelstvo-shakhty-i-novye-zdaniya.md`. Порт в Roblox (roblox-ts, общая логика `src/game/`) — `.claude/roblox-port.md`. При изменении правил или чисел сначала правится спека, потом код. Интерфейс игры на русском.
 
 ## Команды
 
@@ -13,6 +13,11 @@ npm test            # vitest run (тесты логики в tests/, node-сре
 npm run test:watch
 npm run test:hook   # тесты хука review-gate (opencode не нужен, Node 22.18+)
 python3 scripts/generate-icons.py  # перегенерировать иконки PWA (нужен Pillow)
+
+# Roblox-версия (свой package.json в roblox/)
+cd roblox && npm install
+cd roblox && npm run build   # rbxtsc: src/game + roblox/src → Luau в roblox/out
+cd roblox && npm run watch
 ```
 
 Этап считается готовым, когда `npm run build` зелёный **и** игра открыта и проверена в браузере: зелёная сборка ничего не говорит о картинке.
@@ -27,7 +32,9 @@ python3 scripts/generate-icons.py  # перегенерировать иконк
 
 - `src/game/` — чистая логика без DOM/Canvas/`window`, тестируется в node. **Все числа баланса и раскладка карты — только в `src/game/constants.ts`**, в рендере и тестах не дублируются. Стройка/размещение/снос — `src/game/construction.ts`, очереди зданий — `src/game/production.ts`, контроль жил шахтами — `src/game/economy.ts`.
 - `src/render/` — только отрисовка, не меняет мир. `src/input/` — события → `Command` + hit-test HUD (HUD рисуется на том же canvas). `src/camera/` — чистая камера (панорама/зум), `src/audio/` — звук по событиям симуляции, `src/ui/` — DOM-окно «Как играть» (числа только из `constants.ts`). `public/icons/` — сгенерированные иконки PWA.
-- Зависимости в одну сторону: `input → game ← render`. `game` не импортирует остальные слои.
+- Зависимости в одну сторону: `input → game ← render`. `game` не импортирует остальные слои, кроме платформенного (`'platform'` → `src/platform/web.ts` в вебе, `roblox/src/platform.ts` в Roblox).
+- **`src/game/` пишется на переносимом диалекте** — его же компилирует roblox-ts: без `null` (только `undefined`), без `Math.*`, `.length`, `.size`, `sort`, `splice/slice`, типизированных массивов, геттеров, имён `type`/`next`; `%` только для неотрицательных; не полагаться на порядок обхода `Set`/`Map`. Замены и полный список — `.claude/roblox-port.md` §4.1. Правка `src/game/` считается готовой, когда зелёные и `npm run build`, и `npm run build` в `roblox/`.
+- `roblox/` — Roblox-версия: `src/server`, `src/client`, `src/shared`; сборка в `roblox/out` (не коммитится).
 - Рендер: террейн пререндерится в offscreen и блитится видимой частью; без аллокаций на юнита за кадр; рисуется только видимое и не скрытое туманом. Цель — 120 юнитов суммарно (60 на игрока) при 60 fps.
 - Раскладка по этапам и текущий статус — `.claude/siege-rts.md` §17. Этапы 0–8 сделаны: PWA (манифест, иконки 192/512 + maskable, service worker с precache) и деплой на GitHub Pages через Actions. Этап 9 (строитель, новые здания, шахты, разрушение/снос, ИИ пользуется всем этим) — см. `.claude/stroitelstvo-shakhty-i-novye-zdaniya.md` и `tests/construction.test.ts`. Игра: https://artmon.github.io/osada/
 

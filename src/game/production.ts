@@ -1,3 +1,4 @@
+import { floor, len, max, min, removeAt } from 'platform';
 import { BUILDINGS, ECONOMY, PRODUCTION, UNITS, UNIT_ORDER, WORLD } from './constants';
 import {
   findSpawnCellAround,
@@ -27,7 +28,7 @@ function pickGateCell(world: World, owner: PlayerId): { col: number; row: number
   for (const cell of cells) {
     let occupied = false;
     for (const unit of world.units) {
-      if (Math.floor(unit.x / WORLD.tileSize) === cell.col && Math.floor(unit.y / WORLD.tileSize) === cell.row) {
+      if (floor(unit.x / WORLD.tileSize) === cell.col && floor(unit.y / WORLD.tileSize) === cell.row) {
         occupied = true;
         break;
       }
@@ -41,13 +42,13 @@ function pickGateCell(world: World, owner: PlayerId): { col: number; row: number
 export function resolveProductionBuilding(
   world: World,
   owner: PlayerId,
-  buildingId?: number | null,
-): Building | null {
-  if (buildingId === undefined || buildingId === null) {
+  buildingId?: number,
+): Building | undefined {
+  if (buildingId === undefined) {
     for (const building of world.buildings) {
       if (building.owner === owner && building.kind === 'castle' && building.hp > 0) return building;
     }
-    return null;
+    return undefined;
   }
   for (const building of world.buildings) {
     if (
@@ -59,19 +60,19 @@ export function resolveProductionBuilding(
       return building;
     }
   }
-  return null;
+  return undefined;
 }
 
 /** Очередь найма здания (у замка — общая мировая очередь игрока). */
 export function productionQueueOf(
   world: World,
   owner: PlayerId,
-  buildingId?: number | null,
-): ProductionQueue | null {
+  buildingId?: number,
+): ProductionQueue | undefined {
   const building = resolveProductionBuilding(world, owner, buildingId);
-  if (!building) return null;
+  if (!building) return undefined;
   if (building.kind === 'castle') return world.queues[owner];
-  return building.queue ?? null;
+  return building.queue;
 }
 
 /** Производит ли здание этот тип юнита (замок — все, включая строителя). */
@@ -87,13 +88,13 @@ export function canQueueRecruit(
   world: World,
   owner: PlayerId,
   unitType: UnitType,
-  buildingId?: number | null,
+  buildingId?: number,
 ): boolean {
   const building = resolveProductionBuilding(world, owner, buildingId);
   if (!building || !isBuildingComplete(building)) return false;
   if (!producesUnit(building.kind, unitType)) return false;
   const queue = productionQueueOf(world, owner, building.id);
-  if (!queue || queue.orders.length >= PRODUCTION.queueSize) return false;
+  if (!queue || len(queue.orders) >= PRODUCTION.queueSize) return false;
   return world.gold[owner] >= UNITS[unitType].cost;
 }
 
@@ -102,7 +103,7 @@ export function queueRecruit(
   world: World,
   owner: PlayerId,
   unitType: UnitType,
-  buildingId?: number | null,
+  buildingId?: number,
 ): boolean {
   if (!canQueueRecruit(world, owner, unitType, buildingId)) return false;
   const building = resolveProductionBuilding(world, owner, buildingId);
@@ -121,17 +122,18 @@ export function cancelRecruit(
   world: World,
   owner: PlayerId,
   slotIndex: number,
-  buildingId?: number | null,
+  buildingId?: number,
 ): boolean {
   const building = resolveProductionBuilding(world, owner, buildingId);
   if (!building) return false;
   const queue = productionQueueOf(world, owner, building.id);
   if (!queue) return false;
-  if (slotIndex <= 0 || slotIndex >= queue.orders.length) return false;
-  const [unitType] = queue.orders.splice(slotIndex, 1);
+  if (slotIndex <= 0 || slotIndex >= len(queue.orders)) return false;
+  const unitType = removeAt(queue.orders, slotIndex);
+  if (unitType === undefined) return false;
   const cost = UNITS[unitType].cost;
   world.gold[owner] += cost;
-  if (owner === 'player') world.stats.goldSpent = Math.max(0, world.stats.goldSpent - cost);
+  if (owner === 'player') world.stats.goldSpent = max(0, world.stats.goldSpent - cost);
   return true;
 }
 
@@ -143,7 +145,7 @@ function processQueue(
   dt: number,
   fromCastle: boolean,
 ): void {
-  if (queue.orders.length === 0) {
+  if (len(queue.orders) === 0) {
     queue.progressSec = 0;
     queue.waitingForSlot = false;
     return;
@@ -152,7 +154,7 @@ function processQueue(
   const unitType = queue.orders[0];
   const buildTime = UNITS[unitType].buildTimeSec;
   if (queue.progressSec < buildTime) {
-    queue.progressSec = Math.min(buildTime, queue.progressSec + dt);
+    queue.progressSec = min(buildTime, queue.progressSec + dt);
   }
   if (queue.progressSec < buildTime) return;
 

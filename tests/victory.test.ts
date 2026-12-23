@@ -106,7 +106,7 @@ describe('Победа и поражение', () => {
     first.stats.produced = 7;
     const second = createWorld(map);
     expect(second.outcome).toBe('playing');
-    expect(second.outcomeAtSec).toBeNull();
+    expect(second.outcomeAtSec).toBeUndefined();
     expect(second.timeSec).toBe(0);
     expect(second.stats).toEqual({ produced: 0, lost: 0, goldSpent: 0 });
     expect(second.units).toHaveLength(0);

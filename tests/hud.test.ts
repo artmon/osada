@@ -84,7 +84,7 @@ describe('Раскладка и hit-test HUD', () => {
     expect(layout.selectionPanel.y).toBeGreaterThanOrEqual(s.y + s.height);
   });
 
-  it('hitHudButton/hitQueueSlot находят элемент по центру и null/ -1 мимо', () => {
+  it('hitHudButton/hitQueueSlot находят элемент по центру и undefined/ -1 мимо', () => {
     for (const button of layout.buttons) {
       const cx = button.rect.x + button.rect.width / 2;
       const cy = button.rect.y + button.rect.height / 2;
@@ -94,7 +94,7 @@ describe('Раскладка и hit-test HUD', () => {
         expect(hit.unitType).toBe(button.unitType);
       }
     }
-    expect(hitHudButton(layout, W / 2, 100)).toBeNull();
+    expect(hitHudButton(layout, W / 2, 100)).toBeUndefined();
 
     for (let i = 0; i < layout.queueSlots.length; i++) {
       const slot = layout.queueSlots[i];
@@ -182,23 +182,23 @@ describe('Контекстная нижняя панель', () => {
     const world = createWorld(createMap());
     const castle = world.buildings.find((b) => b.owner === 'player' && b.kind === 'castle');
     if (!castle) throw new Error('нет замка');
-    for (const id of [null, castle.id]) {
+    for (const id of [undefined, castle.id]) {
       expect(resolveHudPanel(world, NONE, id)).toMatchObject({
         mode: 'recruit',
         unitTypes: UNIT_ORDER,
-        buildingId: null,
+        buildingId: undefined,
         showQueue: true,
       });
     }
     const builder = spawnUnit(world, 'player', 'builder', 30, 30);
     const soldier = spawnUnit(world, 'player', 'infantry', 31, 30);
-    expect(resolveHudPanel(world, new Set([builder.id]), null)).toMatchObject({
+    expect(resolveHudPanel(world, new Set([builder.id]), undefined)).toMatchObject({
       mode: 'build',
       buildKinds: BUILD_ORDER,
     });
-    expect(resolveHudPanel(world, new Set([soldier.id]), null).mode).toBe('recruit');
+    expect(resolveHudPanel(world, new Set([soldier.id]), undefined).mode).toBe('recruit');
     builder.hp = 0;
-    expect(resolveHudPanel(world, new Set([builder.id]), null).mode).toBe('recruit');
+    expect(resolveHudPanel(world, new Set([builder.id]), undefined).mode).toBe('recruit');
   });
 
   it('казармы показывают свои типы и свою очередь, недостроенные — без очереди', () => {
@@ -215,7 +215,7 @@ describe('Контекстная нижняя панель', () => {
       showQueue: true,
     });
     const enemy = createBuildingSite(world, 'ai', 'barracks', 40, 45);
-    expect(resolveHudPanel(world, NONE, enemy.id).building).toBeNull();
+    expect(resolveHudPanel(world, NONE, enemy.id).building).toBeUndefined();
   });
 
   it('«Снести» есть у своей постройки и ловит щелчок, у замка её нет', () => {
@@ -227,14 +227,14 @@ describe('Контекстная нижняя панель', () => {
     const height = selectionPanelHeight(world, NONE, barracks.id);
     const rect = { ...layout.selectionPanel, height };
     const button = buildingSelectionPanelMetrics(rect, barracks).demolishButton;
-    expect(button).not.toBeNull();
+    expect(button).not.toBeUndefined();
     if (!button) return;
     const x = button.x + button.width / 2;
     const y = button.y + button.height / 2;
     expect(y).toBeLessThan(rect.y + height);
     expect(hitDemolishButton(layout, barracks, height, x, y)).toBe(true);
     expect(hitDemolishButton(layout, barracks, height, x, button.y - 1)).toBe(false);
-    expect(buildingSelectionPanelMetrics(rect, castle).demolishButton).toBeNull();
+    expect(buildingSelectionPanelMetrics(rect, castle).demolishButton).toBeUndefined();
     expect(hitDemolishButton(layout, castle, height, x, y)).toBe(false);
   });
 
@@ -245,7 +245,7 @@ describe('Контекстная нижняя панель', () => {
     barracks.complete = true;
     const builder = spawnUnit(world, 'player', 'builder', 35, 30);
     let selectedUnits = new Set<number>();
-    let selectedBuilding: number | null = barracks.id;
+    let selectedBuilding: number | undefined = barracks.id;
     const commands: Command[] = [];
     const placements: BuildableBuildingKind[] = [];
     let helpOpened = 0;
@@ -294,7 +294,7 @@ describe('Контекстная нижняя панель', () => {
     clickRect(demolish);
     expect(commands.pop()).toEqual({ type: 'demolish', player: 'player', buildingId: barracks.id });
 
-    selectedBuilding = null;
+    selectedBuilding = undefined;
     selectedUnits = new Set([builder.id]);
     clickRect(layout().buttons[0].rect);
     expect(placements).toEqual(['barracks']);

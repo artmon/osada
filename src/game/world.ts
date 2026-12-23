@@ -1,3 +1,4 @@
+import { hypot, len, max, min, removeAt } from 'platform';
 import { entityHp, entityOwner, findEntity, resetCombatOrders, updateCombat } from './combat';
 import {
   createEmptyQueue,
@@ -51,8 +52,8 @@ export interface World {
   queues: Record<PlayerId, ProductionQueue>;
   controlTimer: number;
   outcome: Outcome;
-  /** Время партии в момент завершения (сек), null пока игра идёт. */
-  outcomeAtSec: number | null;
+  /** Время партии в момент завершения (сек), undefined пока игра идёт. */
+  outcomeAtSec: number | undefined;
   /** Статистика игрока для экрана исхода. */
   stats: MatchStats;
   /** Затухание погибших сущностей (только для отрисовки). */
@@ -76,7 +77,7 @@ export function createWorld(map: GameMap): World {
     queues: { player: createEmptyQueue(), ai: createEmptyQueue() },
     controlTimer: ECONOMY.controlIntervalSec,
     outcome: 'playing',
-    outcomeAtSec: null,
+    outcomeAtSec: undefined,
     stats: { produced: 0, lost: 0, goldSpent: 0 },
     fades: [],
     events: [],
@@ -86,7 +87,7 @@ export function createWorld(map: GameMap): World {
   addBase(world, 'ai', MAP_LAYOUT.bases.ai);
 
   for (const vein of MAP_LAYOUT.veins) {
-    world.veins.push({ id: world.nextId++, col: vein.col, row: vein.row, controller: null });
+    world.veins.push({ id: world.nextId++, col: vein.col, row: vein.row, controller: undefined });
   }
 
   recomputeControl(world);
@@ -208,9 +209,9 @@ export function applyCommand(world: World, command: Command): void {
     for (const id of command.unitIds) {
       const unit = findUnit(world, id);
       if (!unit || unit.owner !== command.player || !isAlive(unit)) continue;
-      unit.destination = null;
+      unit.destination = undefined;
       resetCombatOrders(unit);
-      unit.buildTargetId = null;
+      unit.buildTargetId = undefined;
     }
     return;
   }
@@ -233,14 +234,14 @@ export function applyCommand(world: World, command: Command): void {
       if (!unit || unit.owner !== command.player || !isAlive(unit)) continue;
       // Строитель не выполняет боевые приказы и не теряет назначенную стройку.
       if (unit.type === 'builder') continue;
-      unit.destination = null;
+      unit.destination = undefined;
       resetCombatOrders(unit);
       unit.attackTargetId = command.targetId;
     }
     return;
   }
 
-  if (command.unitIds.length === 0) return;
+  if (len(command.unitIds) === 0) return;
   if (command.col < 0 || command.row < 0 || command.col >= world.map.cols || command.row >= world.map.rows) return;
   if (veinAtTile(world, command.col, command.row)) return;
 
@@ -251,7 +252,7 @@ export function applyCommand(world: World, command: Command): void {
     if (!unit || unit.owner !== command.player || !isAlive(unit)) continue;
     unit.destination = { col: target.col, row: target.row };
     resetCombatOrders(unit);
-    unit.buildTargetId = null;
+    unit.buildTargetId = undefined;
     if (command.type === 'attackMove' && unit.type !== 'builder') {
       unit.attackMove = true;
       unit.attackMoveDestination = { col: target.col, row: target.row };
@@ -260,9 +261,9 @@ export function applyCommand(world: World, command: Command): void {
 }
 
 function decayFades(world: World, dt: number): void {
-  for (let i = world.fades.length - 1; i >= 0; i--) {
+  for (let i = len(world.fades) - 1; i >= 0; i--) {
     world.fades[i].ttl -= dt;
-    if (world.fades[i].ttl <= 0) world.fades.splice(i, 1);
+    if (world.fades[i].ttl <= 0) removeAt(world.fades, i);
   }
 }
 
@@ -276,11 +277,11 @@ export function updateWorld(world: World, dt: number): void {
   updateEconomy(world, dt);
   updateProduction(world, dt);
   for (const unit of world.units) {
-    unit.attackFlashTtl = Math.max(0, unit.attackFlashTtl - dt);
+    unit.attackFlashTtl = max(0, unit.attackFlashTtl - dt);
   }
   for (const building of world.buildings) {
     if (building.shotTtl !== undefined && building.shotTtl > 0) {
-      building.shotTtl = Math.max(0, building.shotTtl - dt);
+      building.shotTtl = max(0, building.shotTtl - dt);
     }
   }
   emitAlertIfThreatened(world);
@@ -298,9 +299,9 @@ function emitAlertIfThreatened(world: World): void {
     const bottom = top + building.rows * WORLD.tileSize;
     for (const unit of world.units) {
       if (unit.owner !== 'ai' || unit.hp <= 0) continue;
-      const nx = Math.max(left, Math.min(unit.x, right));
-      const ny = Math.max(top, Math.min(unit.y, bottom));
-      if (Math.hypot(unit.x - nx, unit.y - ny) <= radiusPx) {
+      const nx = max(left, min(unit.x, right));
+      const ny = max(top, min(unit.y, bottom));
+      if (hypot(unit.x - nx, unit.y - ny) <= radiusPx) {
         world.events.push({ type: 'alert' });
         return;
       }

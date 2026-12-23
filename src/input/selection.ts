@@ -13,8 +13,8 @@ export function pickEnemyUnitAt(
   owner: 'player' | 'ai',
   worldX: number,
   worldY: number,
-): Unit | null {
-  let best: Unit | null = null;
+): Unit | undefined {
+  let best: Unit | undefined = undefined;
   let bestDistSq = Infinity;
   for (const unit of units) {
     if (unit.owner === owner || unit.hp <= 0) continue;
@@ -31,8 +31,8 @@ export function pickEnemyUnitAt(
 }
 
 /** Ближайший свой юнит под мировой точкой (клик). */
-export function pickPlayerUnitAt(units: readonly Unit[], worldX: number, worldY: number): Unit | null {
-  let best: Unit | null = null;
+export function pickPlayerUnitAt(units: readonly Unit[], worldX: number, worldY: number): Unit | undefined {
+  let best: Unit | undefined = undefined;
   let bestDistSq = Infinity;
   for (const unit of units) {
     if (unit.owner !== 'player') continue;
@@ -54,14 +54,14 @@ export function pickVisibleTargets(
   fog: FogGrid,
   worldX: number,
   worldY: number,
-): { enemyUnit: Unit | null; building: Building | null } {
+): { enemyUnit: Unit | undefined; building: Building | undefined } {
   const col = Math.floor(worldX / WORLD.tileSize);
   const row = Math.floor(worldY / WORLD.tileSize);
   const visibleUnits = world.units.filter((unit) => isUnitVisibleTo(fog, unit));
   const building = buildingAtTile(world, col, row);
   return {
     enemyUnit: pickEnemyUnitAt(visibleUnits, fog.owner, worldX, worldY),
-    building: building && isBuildingVisibleTo(fog, building) ? building : null,
+    building: building && isBuildingVisibleTo(fog, building) ? building : undefined,
   };
 }
 
@@ -89,9 +89,9 @@ export function selectPlayerUnitIdsInRect(
 export interface PrimaryClickContext {
   shiftKey: boolean;
   selectedCount: number;
-  playerUnitId: number | null;
-  enemyUnitId: number | null;
-  building: { id: number; owner: PlayerId; incomplete?: boolean } | null;
+  playerUnitId: number | undefined;
+  enemyUnitId: number | undefined;
+  building: { id: number; owner: PlayerId; incomplete?: boolean } | undefined;
   onVein: boolean;
 }
 
@@ -108,7 +108,7 @@ export type PrimaryClickAction =
  * по земле отдаёт приказ движения, по врагу — приказ атаки цели.
  */
 export function resolvePrimaryClick(context: PrimaryClickContext): PrimaryClickAction {
-  if (context.playerUnitId !== null) {
+  if (context.playerUnitId !== undefined) {
     return { type: 'select', unitId: context.playerUnitId, additive: context.shiftKey };
   }
   if (context.building && context.building.owner === 'player') {
@@ -120,7 +120,7 @@ export function resolvePrimaryClick(context: PrimaryClickContext): PrimaryClickA
   }
   if (context.shiftKey) return { type: 'none' };
   if (context.selectedCount === 0) return { type: 'none' };
-  if (context.enemyUnitId !== null) return { type: 'attack', targetId: context.enemyUnitId };
+  if (context.enemyUnitId !== undefined) return { type: 'attack', targetId: context.enemyUnitId };
   if (context.building) return { type: 'attack', targetId: context.building.id };
   if (context.onVein) return { type: 'none' };
   return { type: 'move' };
@@ -149,10 +149,10 @@ interface Point {
  */
 export class Selection {
   private readonly selected = new Set<number>();
-  private selectedBuilding: number | null = null;
-  private placement: BuildableBuildingKind | null = null;
-  private dragStart: Point | null = null;
-  private dragCurrent: Point | null = null;
+  private selectedBuilding: number | undefined = undefined;
+  private placement: BuildableBuildingKind | undefined = undefined;
+  private dragStart: Point | undefined = undefined;
+  private dragCurrent: Point | undefined = undefined;
   private attackMoveArmed = false;
   private readonly groups: Array<Set<number>> = Array.from({ length: GROUP_COUNT }, () => new Set<number>());
   private readonly unsubscribeKey: () => void;
@@ -177,17 +177,17 @@ export class Selection {
     return this.selected;
   }
 
-  /** Выбранная своя постройка (если её снесли/разрушили — null). */
-  get selectedBuildingId(): number | null {
-    if (this.selectedBuilding === null) return null;
+  /** Выбранная своя постройка (если её снесли/разрушили — undefined). */
+  get selectedBuildingId(): number | undefined {
+    if (this.selectedBuilding === undefined) return undefined;
     const world = this.getWorld();
     const alive = world.buildings.some(
       (building) =>
         building.id === this.selectedBuilding && building.owner === 'player' && building.hp > 0,
     );
     if (!alive) {
-      this.selectedBuilding = null;
-      return null;
+      this.selectedBuilding = undefined;
+      return undefined;
     }
     return this.selectedBuilding;
   }
@@ -197,15 +197,15 @@ export class Selection {
   }
 
   /** Что размещается; если выделенные строители погибли, режим заканчивается. */
-  get placementKind(): BuildableBuildingKind | null {
-    if (this.placement !== null && this.aliveSelectedBuilderIds(this.getWorld()).length === 0) {
-      this.placement = null;
+  get placementKind(): BuildableBuildingKind | undefined {
+    if (this.placement !== undefined && this.aliveSelectedBuilderIds(this.getWorld()).length === 0) {
+      this.placement = undefined;
     }
     return this.placement;
   }
 
   get isPlacementMode(): boolean {
-    return this.placementKind !== null;
+    return this.placementKind !== undefined;
   }
 
   /** Включить режим размещения постройки (кнопка постройки в панели строителя). */
@@ -213,13 +213,13 @@ export class Selection {
     if (this.aliveSelectedBuilderIds(this.getWorld()).length === 0) return;
     this.placement = kind;
     this.attackMoveArmed = false;
-    this.dragStart = null;
-    this.dragCurrent = null;
+    this.dragStart = undefined;
+    this.dragCurrent = undefined;
   }
 
   /** Отменить режим размещения, не сбрасывая выделение. */
   cancelPlacement(): void {
-    this.placement = null;
+    this.placement = undefined;
   }
 
   /** Сбросить выделение, отряды и режимы (например, при рестарте). */
@@ -231,24 +231,24 @@ export class Selection {
   /** Снять выделение юнитов/постройки и активные режимы (ПКМ/Esc). */
   deselect(): void {
     this.selected.clear();
-    this.selectedBuilding = null;
-    this.placement = null;
-    this.dragStart = null;
-    this.dragCurrent = null;
+    this.selectedBuilding = undefined;
+    this.placement = undefined;
+    this.dragStart = undefined;
+    this.dragCurrent = undefined;
     this.attackMoveArmed = false;
   }
 
   /** ПКМ-клик/Esc: активный режим размещения отменяется первым, иначе сброс выделения. */
   cancelOrDeselect(): void {
-    if (this.placement !== null) {
-      this.placement = null;
+    if (this.placement !== undefined) {
+      this.placement = undefined;
       return;
     }
     this.deselect();
   }
 
-  get dragRect(): ScreenRect | null {
-    if (!this.dragStart || !this.dragCurrent) return null;
+  get dragRect(): ScreenRect | undefined {
+    if (!this.dragStart || !this.dragCurrent) return undefined;
     const x = Math.min(this.dragStart.x, this.dragCurrent.x);
     const y = Math.min(this.dragStart.y, this.dragCurrent.y);
     return {
@@ -303,7 +303,7 @@ export class Selection {
     }
     if (e.button !== 0) return;
     e.preventDefault();
-    if (this.placement !== null) {
+    if (this.placement !== undefined) {
       this.issueBuildClick(p);
       return;
     }
@@ -325,8 +325,8 @@ export class Selection {
     if (e.button !== 0 || !this.dragStart) return;
     const start = this.dragStart;
     const end = this.point(e);
-    this.dragStart = null;
-    this.dragCurrent = null;
+    this.dragStart = undefined;
+    this.dragCurrent = undefined;
 
     const world = this.getWorld();
     const distance = Math.hypot(end.x - start.x, end.y - start.y);
@@ -343,11 +343,11 @@ export class Selection {
     const b = this.camera.screenToWorld(maxX, maxY);
     const ids = selectPlayerUnitIdsInRect(world.units, a.x, a.y, b.x, b.y);
     if (!e.shiftKey) this.selected.clear();
-    this.selectedBuilding = null;
+    this.selectedBuilding = undefined;
     for (const id of ids) this.selected.add(id);
   };
 
-  private worldPointAtScreen(screen: Point): { x: number; y: number } | null {
+  private worldPointAtScreen(screen: Point): { x: number; y: number } | undefined {
     const worldPoint = this.camera.screenToWorld(screen.x, screen.y);
     if (
       worldPoint.x < 0 ||
@@ -355,14 +355,14 @@ export class Selection {
       worldPoint.x >= WORLD.width ||
       worldPoint.y >= WORLD.height
     ) {
-      return null;
+      return undefined;
     }
     return worldPoint;
   }
 
   private issueBuildClick(screen: Point): void {
     const kind = this.placement;
-    this.placement = null;
+    this.placement = undefined;
     if (!kind) return;
     const worldPoint = this.worldPointAtScreen(screen);
     if (!worldPoint) return;
@@ -410,7 +410,7 @@ export class Selection {
     if (!worldPoint) {
       if (!playerUnit) return;
       if (!shiftKey) this.selected.clear();
-      this.selectedBuilding = null;
+      this.selectedBuilding = undefined;
       this.selected.add(playerUnit.id);
       return;
     }
@@ -426,21 +426,21 @@ export class Selection {
     const action = resolvePrimaryClick({
       shiftKey,
       selectedCount: this.alivePlayerSelectedIds(world).length,
-      playerUnitId: playerUnit ? playerUnit.id : null,
-      enemyUnitId: enemyUnit ? enemyUnit.id : null,
+      playerUnitId: playerUnit ? playerUnit.id : undefined,
+      enemyUnitId: enemyUnit ? enemyUnit.id : undefined,
       building: buildingHere
         ? {
             id: buildingHere.id,
             owner: buildingHere.owner,
             incomplete: buildingHere.complete === false,
           }
-        : null,
+        : undefined,
       onVein: veinAtTile(world, col, row) !== undefined,
     });
 
     if (action.type === 'select') {
       if (!action.additive) this.selected.clear();
-      this.selectedBuilding = null;
+      this.selectedBuilding = undefined;
       this.selected.add(action.unitId);
       return;
     }
@@ -451,7 +451,7 @@ export class Selection {
       if (!building) return;
       const builderIds = this.aliveSelectedBuilderIds(world);
       if (action.incomplete && builderIds.length > 0) {
-        this.selectedBuilding = null;
+        this.selectedBuilding = undefined;
         this.onOrder();
         this.emit({
           type: 'resumeBuild',
@@ -463,7 +463,7 @@ export class Selection {
       }
       this.selected.clear();
       this.selectedBuilding = building.id;
-      this.placement = null;
+      this.placement = undefined;
       return;
     }
     if (action.type === 'none') return;
@@ -483,8 +483,8 @@ export class Selection {
     const ctrl = e.ctrlKey || e.metaKey;
 
     if (e.code === 'Escape') {
-      if (this.placement !== null) {
-        this.placement = null;
+      if (this.placement !== undefined) {
+        this.placement = undefined;
         return;
       }
       this.deselect();
@@ -497,8 +497,8 @@ export class Selection {
     if (e.code === 'KeyA' && ctrl) {
       e.preventDefault();
       this.selected.clear();
-      this.selectedBuilding = null;
-      this.placement = null;
+      this.selectedBuilding = undefined;
+      this.placement = undefined;
       for (const unit of world.units) {
         if (unit.owner === 'player') this.selected.add(unit.id);
       }
@@ -507,7 +507,7 @@ export class Selection {
 
     // Q — атака-движение (A занята камерой, спека §10.2).
     if (e.code === 'KeyQ' && !ctrl && !e.altKey) {
-      this.placement = null;
+      this.placement = undefined;
       if (this.alivePlayerSelectedIds(world).length > 0) this.attackMoveArmed = true;
       return;
     }
@@ -515,7 +515,7 @@ export class Selection {
     // Space — стоп (S занята камерой).
     if (e.code === 'Space' && !ctrl && !e.altKey) {
       this.attackMoveArmed = false;
-      this.placement = null;
+      this.placement = undefined;
       const unitIds = this.alivePlayerSelectedIds(world);
       if (unitIds.length > 0) {
         this.onOrder();
@@ -533,8 +533,8 @@ export class Selection {
     }
     if (e.altKey) return;
     this.selected.clear();
-    this.selectedBuilding = null;
-    this.placement = null;
+    this.selectedBuilding = undefined;
+    this.placement = undefined;
     const members = this.groups[group];
     for (const unit of world.units) {
       if (unit.owner === 'player' && members.has(unit.id)) this.selected.add(unit.id);

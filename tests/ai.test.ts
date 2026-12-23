@@ -31,11 +31,11 @@ function distanceToVein(unit: Unit, vein: Vein): number {
   return Math.hypot(unit.x - (vein.col + 0.5) * TILE, unit.y - (vein.row + 0.5) * TILE) / TILE;
 }
 
-function recruitType(commands: Command[]): UnitType | null {
+function recruitType(commands: Command[]): UnitType | undefined {
   for (const command of commands) {
     if (command.type === 'recruit') return command.unitType;
   }
-  return null;
+  return undefined;
 }
 
 describe('ИИ: цели и экономика', () => {
@@ -106,7 +106,7 @@ describe('ИИ: цели и экономика', () => {
       world.queues.ai.orders.length = 0;
       const commands = updateAi(world, ai, AI.thinkIntervalSec);
       const type = recruitType(commands);
-      expect(type).not.toBeNull();
+      expect(type).not.toBeUndefined();
       if (type) orders.push(type);
       for (const command of commands) applyCommand(world, command);
       world.queues.ai.orders.length = 0;
@@ -132,25 +132,25 @@ describe('ИИ: защита и жилы', () => {
 
     const step = SIMULATION.stepSec;
     let elapsed = 0;
-    let reactionAt: number | null = null;
+    let reactionAt: number | undefined = undefined;
     for (let i = 0; i < Math.ceil(4 / step); i++) {
       const commands = updateAi(world, ai, step);
       for (const command of commands) {
         if (command.type === 'attackTarget' && command.unitIds.includes(infantry.id)) {
-          if (reactionAt === null) reactionAt = elapsed;
+          if (reactionAt === undefined) reactionAt = elapsed;
         }
         applyCommand(world, command);
       }
       elapsed += step;
     }
 
-    expect(reactionAt).not.toBeNull();
-    if (reactionAt !== null) {
+    expect(reactionAt).not.toBeUndefined();
+    if (reactionAt !== undefined) {
       expect(reactionAt).toBeGreaterThanOrEqual(AI.reactionMinSec - step);
       expect(reactionAt).toBeLessThanOrEqual(AI.reactionMaxSec + step);
     }
     expect(infantry.attackTargetId).toBe(enemy.id);
-    expect(siege.attackTargetId).toBeNull();
+    expect(siege.attackTargetId).toBeUndefined();
     const gate = gateCells('ai')[0];
     expect(siege.destination).toEqual({ col: gate.col, row: gate.row });
   });
@@ -176,7 +176,7 @@ describe('ИИ: защита и жилы', () => {
     }
     expect(ai.defenseActive).toBe(true);
     expect(lateOrders).toBe(0);
-    for (const siege of sieges) expect(siege.destination).toBeNull();
+    for (const siege of sieges) expect(siege.destination).toBeUndefined();
   });
 
   it('держит по 2 стрелка/пехотинца у каждой из двух жил', () => {
@@ -350,7 +350,7 @@ describe('ИИ: волны и атака', () => {
     expect(ai.waveActive).toBe(true);
     expect(ai.waveStage).toBe('bridge');
     const bridgePoint = ai.waveBridgePoint;
-    expect(bridgePoint).not.toBeNull();
+    expect(bridgePoint).not.toBeUndefined();
     if (!bridgePoint) return;
 
     // Враг подходит к замку ИИ — включается оборона, волна распускается.
@@ -365,7 +365,7 @@ describe('ИИ: волны и атака', () => {
     // Даём ИИ «подумать» во время обороны.
     for (let i = 0; i < Math.ceil(AI.thinkIntervalSec / step) + 2; i++) tick();
     expect(ai.waveActive).toBe(false);
-    expect(ai.waveStage).toBeNull();
+    expect(ai.waveStage).toBeUndefined();
 
     // Угроза уничтожена: оборона снимается, волна пересобирается и получает приказ снова.
     threat.hp = 0;
@@ -416,7 +416,7 @@ describe('Постройка игрока на точке волны', () => {
     };
     while (!ai.waveActive && world.timeSec < 5) tick();
     const point = ai.waveBridgePoint;
-    expect(point).not.toBeNull();
+    expect(point).not.toBeUndefined();
     if (!point) return;
 
     createBuildingSite(world, 'player', 'barracks', point.col - 1, point.row);
@@ -443,7 +443,7 @@ describe('ИИ не выпадает из партии из-за построе�
       createBuildingSite(world, 'player', 'barracks', col, row).complete = true;
     }
     const gates = [gateCells('ai')[0], gateCells('player')[0]] as const;
-    expect(findPath(world.map, gates[0], gates[1], world.blockedTiles)).toBeNull();
+    expect(findPath(world.map, gates[0], gates[1], world.blockedTiles)).toBeUndefined();
 
     spawnArmy(world, 'ai', [
       'siege', 'siege', 'infantry', 'infantry', 'infantry', 'infantry', 'infantry',
@@ -481,7 +481,7 @@ describe('ИИ не выпадает из партии из-за построе�
     if (!build) return;
     expect(handleBuildCommand(world, build)).toBe(true);
     for (const gate of gateCells('ai')) {
-      expect(findPath(world.map, gate, gateCells('player')[0], world.blockedTiles)).not.toBeNull();
+      expect(findPath(world.map, gate, gateCells('player')[0], world.blockedTiles)).not.toBeUndefined();
       // Обе клетки прямо перед воротами свободны.
       expect(isWalkable(world.map, gate.col, gate.row + 1, world.blockedTiles)).toBe(true);
     }
@@ -503,7 +503,7 @@ describe('ИИ не выпадает из партии из-за построе�
       }
     }
     expect(site.complete).toBe(false);
-    expect(builder.buildTargetId).toBeNull();
+    expect(builder.buildTargetId).toBeUndefined();
     expect(resumed()).toBe(false);
   });
 });

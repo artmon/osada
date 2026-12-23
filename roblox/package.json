@@ -1,0 +1,15 @@
+{
+  "name": "osada-roblox",
+  "private": true,
+  "version": "0.1.0",
+  "scripts": {
+    "build": "rbxtsc",
+    "watch": "rbxtsc -w"
+  },
+  "devDependencies": {
+    "@rbxts/compiler-types": "3.0.0-types.0",
+    "@rbxts/types": "^1.0.966",
+    "roblox-ts": "3.0.0",
+    "typescript": "5.5.3"
+  }
+}

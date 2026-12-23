@@ -127,15 +127,15 @@ const CASTLE_SQUASH = (4 * T + CASTLE_BODY_RISE) / (4 * T + CASTLE_DRAWN_RISE);
 
 /**
  * Верх древка флага в координатах спрайта (дизайн-px от левого верхнего угла контура)
- * или null, если у постройки флага нет. У замка учтено вертикальное сжатие рисунка.
+ * или undefined, если у постройки флага нет. У замка учтено вертикальное сжатие рисунка.
  */
-export const BUILDING_FLAG: Record<BuildingKind, { readonly x: number; readonly y: number } | null> = {
+export const BUILDING_FLAG: Record<BuildingKind, { readonly x: number; readonly y: number } | undefined> = {
   castle: { x: 64, y: 4 * T - (4 * T + 54) * CASTLE_SQUASH },
   tower: { x: 16, y: -38 },
-  wall: null,
+  wall: undefined,
   barracks: { x: 2 * T - 7, y: -31 },
-  stable: null,
-  workshop: null,
+  stable: undefined,
+  workshop: undefined,
   mine: { x: 12.4, y: -12.6 },
 };
 

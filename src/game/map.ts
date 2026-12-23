@@ -1,3 +1,4 @@
+import { abs, filled, floor, max } from 'platform';
 import { MAP_LAYOUT, TERRAIN, WORLD, type Rect, type Terrain, type TilePoint } from './constants';
 
 export { TERRAIN, type Terrain } from './constants';
@@ -12,7 +13,7 @@ export interface GameMap {
 export function createMap(layout = MAP_LAYOUT): GameMap {
   const cols = WORLD.cols;
   const rows = WORLD.rows;
-  const terrain: Terrain[] = new Array<Terrain>(cols * rows).fill(TERRAIN.PLAIN);
+  const terrain: Terrain[] = filled<Terrain>(cols * rows, TERRAIN.PLAIN);
 
   for (const forest of layout.forests) {
     fillRect(terrain, cols, rows, forest, TERRAIN.FOREST);
@@ -53,7 +54,7 @@ export function tileIndex(map: GameMap, col: number, row: number): number {
 }
 
 export function tileOfIndex(map: GameMap, index: number): { col: number; row: number } {
-  return { col: index % map.cols, row: Math.floor(index / map.cols) };
+  return { col: index % map.cols, row: floor(index / map.cols) };
 }
 
 /** Террейн клетки; вне карты — вода (непроходимо). */
@@ -76,7 +77,7 @@ export function isWalkable(map: GameMap, col: number, row: number, blocked?: Rea
 
 /**
  * Ближайшая проходимая клетка к (col, row): сама клетка, если проходима,
- * иначе поиск по расширяющимся квадратным кольцам (Чебышев). null — карта
+ * иначе поиск по расширяющимся квадратным кольцам (Чебышев). undefined — карта
  * полностью непроходима (не бывает на нашей карте).
  */
 export function nearestWalkable(
@@ -84,20 +85,20 @@ export function nearestWalkable(
   col: number,
   row: number,
   blocked?: ReadonlySet<number>,
-): TilePoint | null {
+): TilePoint | undefined {
   if (isWalkable(map, col, row, blocked)) return { col, row };
-  const maxRadius = Math.max(map.cols, map.rows);
+  const maxRadius = max(map.cols, map.rows);
   for (let radius = 1; radius <= maxRadius; radius++) {
     for (let dr = -radius; dr <= radius; dr++) {
       for (let dc = -radius; dc <= radius; dc++) {
-        if (Math.max(Math.abs(dc), Math.abs(dr)) !== radius) continue;
+        if (max(abs(dc), abs(dr)) !== radius) continue;
         const c = col + dc;
         const r = row + dr;
         if (isWalkable(map, c, r, blocked)) return { col: c, row: r };
       }
     }
   }
-  return null;
+  return undefined;
 }
 
 /** Все клетки прямоугольника (для тестов раскладки). */

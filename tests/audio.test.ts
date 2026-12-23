@@ -63,7 +63,7 @@ describe('Звук: шлюз троттлинга', () => {
 describe('Звук: отображение событий и безопасность без WebAudio', () => {
   it('события симуляции превращаются в звуки по таблице §13', () => {
     expect(soundForEvent({ type: 'unitReady', owner: 'player' })).toBe('unitReady');
-    expect(soundForEvent({ type: 'unitReady', owner: 'ai' })).toBeNull();
+    expect(soundForEvent({ type: 'unitReady', owner: 'ai' })).toBeUndefined();
     expect(soundForEvent({ type: 'archerShot', owner: 'player' })).toBe('archerShot');
     expect(soundForEvent({ type: 'meleeHit', owner: 'ai' })).toBe('meleeHit');
     expect(soundForEvent({ type: 'towerShot', owner: 'player' })).toBe('towerShot');

@@ -99,7 +99,7 @@ describe('Полная партия с ИИ', () => {
     const { world, maxTicks } = runMatch({ scriptedPlayer: false, limitSec: 8 * 60 });
 
     expect(world.outcome).toBe('defeat');
-    expect(world.outcomeAtSec).not.toBeNull();
+    expect(world.outcomeAtSec).not.toBeUndefined();
     expect(world.timeSec).toBeGreaterThanOrEqual(3 * 60);
     expect(world.timeSec).toBeLessThanOrEqual(8 * 60);
     expect(maxTicks).toBeGreaterThan(0);
@@ -114,7 +114,7 @@ describe('Полная партия с ИИ', () => {
     const { world, ticks, maxTicks } = runMatch({ scriptedPlayer: true, limitSec });
     expect(world.outcome).not.toBe('playing');
     expect(ticks).toBeLessThan(maxTicks);
-    expect(world.outcomeAtSec).not.toBeNull();
+    expect(world.outcomeAtSec).not.toBeUndefined();
 
     // После исхода мир не меняется: команды не применяются, юниты не размножаются.
     const unitsAfterOutcome = world.units.length;

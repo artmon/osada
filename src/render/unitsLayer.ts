@@ -59,7 +59,7 @@ export class UnitsLayer {
     selectedIds: ReadonlySet<number>,
     fog: FogGrid,
     pixelRatio: number,
-    occluders: DepthOccluders | null = null,
+    occluders: DepthOccluders | undefined = undefined,
   ): void {
     const units = world.units;
     const time = world.timeSec;
@@ -231,7 +231,7 @@ export class UnitsLayer {
       unit.type,
       moving,
       unit.attackFlashTtl > 0,
-      unit.buildTargetId !== null && unit.destination === null,
+      unit.buildTargetId !== undefined && unit.destination === undefined,
     );
   }
 
@@ -290,10 +290,10 @@ export class UnitsLayer {
   }
 }
 
-function findBuilding(buildings: readonly Building[], id: number | null): Building | null {
-  if (id === null) return null;
+function findBuilding(buildings: readonly Building[], id: number | undefined): Building | undefined {
+  if (id === undefined) return undefined;
   for (const building of buildings) {
     if (building.id === id) return building;
   }
-  return null;
+  return undefined;
 }

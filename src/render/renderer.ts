@@ -50,13 +50,13 @@ export class Renderer {
     world: World,
     fog: FogGrid,
     selectedIds: ReadonlySet<number>,
-    dragRect: ScreenRect | null,
+    dragRect: ScreenRect | undefined,
     hudLayout: HudLayout,
     attackMoveMode = false,
     paused = false,
     muted = false,
-    selectedBuildingId: number | null = null,
-    placement: PlacementPreview | null = null,
+    selectedBuildingId: number | undefined = undefined,
+    placement: PlacementPreview | undefined = undefined,
   ): void {
     ctx.fillStyle = COLORS.outside;
     ctx.fillRect(0, 0, viewportWidth, viewportHeight);
@@ -133,11 +133,11 @@ export class Renderer {
     ) {
       return;
     }
-    const controller = state === FOG_STATE.Visible ? vein.controller : null;
+    const controller = state === FOG_STATE.Visible ? vein.controller : undefined;
     ctx.save();
     ctx.translate(camera.screenX(cxWorld), camera.screenY(cyWorld));
     ctx.scale(zoom, zoom);
-    drawVeinSprite(ctx, controller ? COLORS.teams[controller] : null, timeSec, vein.col * 7 + vein.row * 13);
+    drawVeinSprite(ctx, controller ? COLORS.teams[controller] : undefined, timeSec, vein.col * 7 + vein.row * 13);
     ctx.restore();
   }
 }

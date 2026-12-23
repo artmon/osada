@@ -1,0 +1,45 @@
+{
+  "name": "osada",
+  "tree": {
+    "$className": "DataModel",
+    "ServerScriptService": {
+      "$className": "ServerScriptService",
+      "TS": {
+        "$path": "out/roblox/src/server"
+      }
+    },
+    "ReplicatedStorage": {
+      "$className": "ReplicatedStorage",
+      "rbxts_include": {
+        "$path": "include",
+        "node_modules": {
+          "$className": "Folder",
+          "@rbxts": {
+            "$path": "node_modules/@rbxts"
+          }
+        }
+      },
+      "TS": {
+        "$className": "Folder",
+        "platform": {
+          "$path": "out/roblox/src/platform.luau"
+        },
+        "shared": {
+          "$path": "out/roblox/src/shared"
+        },
+        "game": {
+          "$path": "out/src/game"
+        }
+      }
+    },
+    "StarterPlayer": {
+      "$className": "StarterPlayer",
+      "StarterPlayerScripts": {
+        "$className": "StarterPlayerScripts",
+        "TS": {
+          "$path": "out/roblox/src/client"
+        }
+      }
+    }
+  }
+}

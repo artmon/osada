@@ -45,10 +45,10 @@ export class BuildingsLayer implements DepthOccluders {
   private count = 0;
   private cursor = 0;
   private buildings: readonly Building[] = [];
-  private camera: Camera | null = null;
+  private camera: Camera | undefined = undefined;
   private atlasScale = 1;
   private timeSec = 0;
-  private selectedId: number | null = null;
+  private selectedId: number | undefined = undefined;
 
   /** Отбирает видимые постройки кадра и упорядочивает их по глубине. */
   prepare(
@@ -56,7 +56,7 @@ export class BuildingsLayer implements DepthOccluders {
     world: World,
     fog: FogGrid,
     pixelRatio: number,
-    selectedBuildingId: number | null,
+    selectedBuildingId: number | undefined,
   ): void {
     const buildings = world.buildings;
     this.buildings = buildings;
@@ -126,7 +126,7 @@ export class BuildingsLayer implements DepthOccluders {
 
     this.atlas.drawBuilding(ctx, this.atlasScale, building.kind, building.owner, left, top, zoom);
     const damage = buildingDamageLevel(building.hp, building.maxHp);
-    const alive = BUILDING_FLAG[building.kind] !== null || building.kind === 'workshop';
+    const alive = BUILDING_FLAG[building.kind] !== undefined || building.kind === 'workshop';
     if (alive || damage > 0) {
       ctx.save();
       ctx.translate(left, top);
@@ -147,7 +147,7 @@ export class BuildingsLayer implements DepthOccluders {
   private drawLife(ctx: CanvasRenderingContext2D, building: Building): void {
     const kind = building.kind;
     const seed = building.id * 0.137;
-    if (BUILDING_FLAG[kind] !== null) {
+    if (BUILDING_FLAG[kind] !== undefined) {
       drawBuildingFlag(ctx, kind, this.palettes[building.owner], (this.timeSec * FX.flagWaveHz + seed) * TAU);
     }
     if (kind === 'workshop') {
@@ -313,7 +313,7 @@ export class BuildingsLayer implements DepthOccluders {
     ctx.fillRect(sx, sy, sw, sh);
     ctx.globalAlpha = SPRITES.placementGhostAlpha;
     this.atlas.drawBuilding(ctx, atlasScaleFor(zoom, pixelRatio), placement.kind, 'player', sx, sy, zoom);
-    if (BUILDING_FLAG[placement.kind] !== null) {
+    if (BUILDING_FLAG[placement.kind] !== undefined) {
       ctx.save();
       ctx.translate(sx, sy);
       ctx.scale(zoom, zoom);

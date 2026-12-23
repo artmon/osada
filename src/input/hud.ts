@@ -15,7 +15,7 @@ import {
 } from './hudHit';
 
 export interface HudInputHooks {
-  getSelectedBuildingId?: () => number | null;
+  getSelectedBuildingId?: () => number | undefined;
   getSelectionHeight?: () => number;
   onBeginPlacement?: (kind: BuildableBuildingKind) => void;
   onOpenHelp?: () => void;
@@ -99,7 +99,7 @@ export class HudInput {
           type: 'recruit',
           player: 'player',
           unitType: button.unitType,
-          ...(layout.buildingId !== null ? { buildingId: layout.buildingId } : {}),
+          ...(layout.buildingId !== undefined ? { buildingId: layout.buildingId } : {}),
         });
         return;
       }
@@ -117,11 +117,11 @@ export class HudInput {
         type: 'cancelRecruit',
         player: 'player',
         slotIndex: slot,
-        ...(layout.buildingId !== null ? { buildingId: layout.buildingId } : {}),
+        ...(layout.buildingId !== undefined ? { buildingId: layout.buildingId } : {}),
       });
       return;
     }
-    const selectedBuildingId = this.hooks.getSelectedBuildingId?.() ?? null;
+    const selectedBuildingId = this.hooks.getSelectedBuildingId?.();
     const selectedBuilding = findOwnAliveBuilding(world, selectedBuildingId);
     const selectionHeight = this.hooks.getSelectionHeight?.() ?? 0;
     if (

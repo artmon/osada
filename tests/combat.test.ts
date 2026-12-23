@@ -96,15 +96,15 @@ describe('Автоатака', () => {
     const enemy = spawnUnit(world, 'ai', 'siege', 36, 25);
     updateCombat(world, STEP);
     expect(enemy.hp).toBe(enemy.maxHp);
-    expect(own.destination).toBeNull();
+    expect(own.destination).toBeUndefined();
     expect(own.autoTargetId).toBe(enemy.id);
 
-    let hitDistance: number | null = null;
-    for (let i = 0; i < 60 && hitDistance === null; i++) {
+    let hitDistance: number | undefined = undefined;
+    for (let i = 0; i < 60 && hitDistance === undefined; i++) {
       updateCombat(world, STEP);
       if (enemy.hp < enemy.maxHp) hitDistance = (enemy.x - own.x) / TILE;
     }
-    expect(hitDistance).not.toBeNull();
+    expect(hitDistance).not.toBeUndefined();
     expect(hitDistance ?? Infinity).toBeLessThanOrEqual(UNITS.archer.attackRangeTiles + 1e-6);
     expect(own.x - startX).toBeLessThanOrEqual(COMBAT.idleLeashTiles * TILE + 1e-6);
 
@@ -135,10 +135,10 @@ describe('Автоатака', () => {
     const own = spawnUnit(world, 'player', 'infantry', 30, 25);
     const enemy = spawnUnit(world, 'ai', 'infantry', 31, 25);
     applyCommand(world, { type: 'move', player: 'player', unitIds: [own.id], col: 30, row: 30 });
-    expect(own.destination).not.toBeNull();
+    expect(own.destination).not.toBeUndefined();
     updateCombat(world, STEP);
     expect(enemy.hp).toBe(enemy.maxHp);
-    expect(own.autoTargetId).toBeNull();
+    expect(own.autoTargetId).toBeUndefined();
   });
 });
 
@@ -156,14 +156,14 @@ describe('Приказы атаки', () => {
     expect(archer.attackTargetId).toBe(target.id);
     updateCombat(world, STEP);
     // Цель вне дальности 5 клеток — юнит получил клетку преследования.
-    expect(archer.destination).not.toBeNull();
+    expect(archer.destination).not.toBeUndefined();
 
     for (let i = 0; i < 600 && findEntity(world, target.id); i++) {
       updateWorld(world, STEP);
     }
-    expect(findEntity(world, target.id)).toBeNull();
+    expect(findEntity(world, target.id)).toBeUndefined();
     expect(world.units.some((u) => u.id === target.id)).toBe(false);
-    expect(archer.attackTargetId).toBeNull();
+    expect(archer.attackTargetId).toBeUndefined();
   });
 
   it('нельзя атаковать свою цель; чужие юниты игнорируют приказ', () => {
@@ -177,8 +177,8 @@ describe('Приказы атаки', () => {
       unitIds: [own.id, enemy.id],
       targetId: ownTarget.id,
     });
-    expect(own.attackTargetId).toBeNull();
-    expect(enemy.attackTargetId).toBeNull();
+    expect(own.attackTargetId).toBeUndefined();
+    expect(enemy.attackTargetId).toBeUndefined();
 
     applyCommand(world, {
       type: 'attackTarget',
@@ -187,7 +187,7 @@ describe('Приказы атаки', () => {
       targetId: enemy.id,
     });
     expect(own.attackTargetId).toBe(enemy.id);
-    expect(enemy.attackTargetId).toBeNull();
+    expect(enemy.attackTargetId).toBeUndefined();
   });
 
   it('атака-движение: бьёт встреченного врага, затем идёт к точке и завершает приказ', () => {
@@ -209,13 +209,13 @@ describe('Приказы атаки', () => {
     expect(blocker.hp).toBeLessThan(blocker.maxHp);
 
     for (let i = 0; i < 900 && findEntity(world, blocker.id); i++) updateCombat(world, STEP);
-    expect(findEntity(world, blocker.id)).toBeNull();
+    expect(findEntity(world, blocker.id)).toBeUndefined();
 
     // Враг мёртв — возвращается к атака-движению к исходной точке.
     updateCombat(world, STEP);
-    expect(archer.autoTargetId).toBeNull();
+    expect(archer.autoTargetId).toBeUndefined();
     expect(archer.attackMove).toBe(true);
-    expect(archer.destination).not.toBeNull();
+    expect(archer.destination).not.toBeUndefined();
   });
 
   it('атака-движение без врагов доходит до точки и снимает приказ', () => {
@@ -232,8 +232,8 @@ describe('Приказы атаки', () => {
     expect(Math.floor(cavalry.x / TILE)).toBe(34);
     expect(Math.floor(cavalry.y / TILE)).toBe(25);
     expect(cavalry.attackMove).toBe(false);
-    expect(cavalry.attackMoveDestination).toBeNull();
-    expect(cavalry.destination).toBeNull();
+    expect(cavalry.attackMoveDestination).toBeUndefined();
+    expect(cavalry.destination).toBeUndefined();
   });
 
   it('стоп сбрасывает атаку, атака-движение и автоцель', () => {
@@ -247,10 +247,10 @@ describe('Приказы атаки', () => {
       targetId: enemy.id,
     });
     applyCommand(world, { type: 'stop', player: 'player', unitIds: [unit.id] });
-    expect(unit.attackTargetId).toBeNull();
-    expect(unit.autoTargetId).toBeNull();
+    expect(unit.attackTargetId).toBeUndefined();
+    expect(unit.autoTargetId).toBeUndefined();
     expect(unit.attackMove).toBe(false);
-    expect(unit.destination).toBeNull();
+    expect(unit.destination).toBeUndefined();
   });
 });
 
@@ -311,11 +311,11 @@ describe('Постройки и осада', () => {
       targetId: wall.id,
     });
     world.fieldCache.get({ col: 100, row: 20 }, world.blockedTiles);
-    expect(world.fieldCache.size).toBeGreaterThan(0);
+    expect(world.fieldCache.count()).toBeGreaterThan(0);
     runCombat(world, 0.5);
     expect(world.buildings.includes(wall)).toBe(false);
     expect(world.blockedTiles.has(tileIndex(world.map, wall.col, wall.row))).toBe(false);
-    expect(world.fieldCache.size).toBe(0);
+    expect(world.fieldCache.count()).toBe(0);
     expect(world.fades.length).toBeGreaterThan(0);
   });
 
@@ -359,7 +359,7 @@ describe('Постройки и осада', () => {
     // 1-й тик: бой назначает общую клетку подхода и включает A*.
     updateWorld(world, STEP);
     const destination = units[0].destination;
-    expect(destination).not.toBeNull();
+    expect(destination).not.toBeUndefined();
     for (const unit of units) {
       expect(unit.destination).toEqual(destination);
       expect(unit.usePath).toBe(true);
@@ -367,13 +367,13 @@ describe('Постройки и осада', () => {
 
     // 2-й тик: каждый строит свой A*-маршрут, flow field не создаётся вовсе.
     updateWorld(world, STEP);
-    expect(world.fieldCache.size).toBe(0);
-    for (const unit of units) expect(unit.path).not.toBeNull();
+    expect(world.fieldCache.count()).toBe(0);
+    for (const unit of units) expect(unit.path).not.toBeUndefined();
 
     // Следующие тики переиспользуют маршруты, пока цель стоит на месте.
     updateWorld(world, STEP);
-    expect(world.fieldCache.size).toBe(0);
-    for (const unit of units) expect(unit.path).not.toBeNull();
+    expect(world.fieldCache.count()).toBe(0);
+    for (const unit of units) expect(unit.path).not.toBeUndefined();
   });
 
   it('20 атакующих 5 разных построек: общая клетка на постройку, flow field не создаётся', () => {
@@ -406,16 +406,16 @@ describe('Постройки и осада', () => {
     updateWorld(world, STEP);
     const destinations = new Set<string>();
     for (const unit of units) {
-      expect(unit.destination).not.toBeNull();
+      expect(unit.destination).not.toBeUndefined();
       expect(unit.usePath).toBe(true);
       if (unit.destination) destinations.add(`${unit.destination.col},${unit.destination.row}`);
     }
     expect(destinations.size).toBe(5);
 
     updateWorld(world, STEP);
-    expect(world.fieldCache.size).toBe(0);
+    expect(world.fieldCache.count()).toBe(0);
     updateWorld(world, STEP);
-    expect(world.fieldCache.size).toBe(0);
+    expect(world.fieldCache.count()).toBe(0);
   });
 
   it('40 преследователей с разными целями-юнитами не строят flow field на цель', () => {
@@ -441,10 +441,10 @@ describe('Постройки и осада', () => {
       });
     }
     for (let tick = 0; tick < 3; tick++) updateWorld(world, STEP);
-    expect(world.fieldCache.size).toBe(0);
+    expect(world.fieldCache.count()).toBe(0);
     for (const unit of pursuers) {
       expect(unit.usePath).toBe(true);
-      expect(unit.path).not.toBeNull();
+      expect(unit.path).not.toBeUndefined();
     }
   });
 

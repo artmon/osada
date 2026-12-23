@@ -34,7 +34,7 @@ export class MinimapLayer {
   private readonly canvas: HTMLCanvasElement;
   private readonly canvasCtx: CanvasRenderingContext2D;
   private readonly image: ImageData;
-  private grid: FogGrid | null = null;
+  private grid: FogGrid | undefined = undefined;
   private revision = -1;
 
   constructor(map: GameMap) {

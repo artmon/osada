@@ -13,7 +13,7 @@ export class FogLayer {
   private readonly canvas: HTMLCanvasElement;
   private readonly ctx: CanvasRenderingContext2D;
   private readonly image: ImageData;
-  private grid: FogGrid | null = null;
+  private grid: FogGrid | undefined = undefined;
   private revision = -1;
 
   constructor(cols: number, rows: number) {

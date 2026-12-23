@@ -52,7 +52,7 @@ describe('Движение юнитов', () => {
     applyCommand(world, { type: 'move', player: 'player', unitIds: [unit.id], col: 23, row: 20 });
     run(world, 6);
 
-    expect(unit.destination).toBeNull();
+    expect(unit.destination).toBeUndefined();
     expect(unit.x).toBeCloseTo((23 + 0.5) * WORLD.tileSize, 5);
     expect(unit.y).toBeCloseTo((20 + 0.5) * WORLD.tileSize, 5);
   });
@@ -71,7 +71,7 @@ describe('Движение юнитов', () => {
     });
 
     expect(sawBridgeCrossing).toBe(true);
-    expect(unit.destination).toBeNull();
+    expect(unit.destination).toBeUndefined();
     expect(tileOf(unit.x, unit.y)).toEqual({ col: 64, row: 61 });
   });
 
@@ -86,7 +86,7 @@ describe('Движение юнитов', () => {
       expect(isWalkable(world.map, tile.col, tile.row, world.blockedTiles)).toBe(true);
     });
 
-    expect(unit.destination).toBeNull();
+    expect(unit.destination).toBeUndefined();
     expect(tileOf(unit.x, unit.y)).toEqual({ col: 16, row: 66 });
   });
 
@@ -96,7 +96,7 @@ describe('Движение юнитов', () => {
     applyCommand(world, { type: 'move', player: 'player', unitIds: [unit.id], col: 0, row: 0 });
     run(world, 3);
 
-    expect(unit.destination).toBeNull();
+    expect(unit.destination).toBeUndefined();
     expect(unit.x).toBeCloseTo(0.5 * WORLD.tileSize, 5);
     expect(unit.y).toBeCloseTo(0.5 * WORLD.tileSize, 5);
   });
@@ -145,8 +145,8 @@ describe('Встречное движение', () => {
     applyCommand(world, { type: 'move', player: 'player', unitIds: [a.id], col: 28, row: 30 });
     applyCommand(world, { type: 'move', player: 'player', unitIds: [b.id], col: 20, row: 30 });
     run(world, 15);
-    expect(a.destination).toBeNull();
-    expect(b.destination).toBeNull();
+    expect(a.destination).toBeUndefined();
+    expect(b.destination).toBeUndefined();
   });
 });
 
@@ -178,7 +178,7 @@ describe('Прибытие в толпе', () => {
         applyCommand(world, { type, player: 'player', unitIds, ...GOAL });
         for (let i = 0; i < 40 / STEP; i++) updateWorld(world, STEP);
         for (const unit of world.units) {
-          expect(unit.destination).toBeNull();
+          expect(unit.destination).toBeUndefined();
           expect(unit.attackMove).toBe(false);
           expect(distanceToGoal(unit)).toBeLessThan(UNIT_MOVEMENT.settleRadiusTiles);
         }
@@ -195,7 +195,7 @@ describe('Прибытие в толпе', () => {
     applyCommand(world, { type: 'move', player: 'player', unitIds, ...GOAL });
     run(world, 10);
     for (const unit of world.units) {
-      expect(unit.destination).toBeNull();
+      expect(unit.destination).toBeUndefined();
       expect(distanceToGoal(unit)).toBeLessThan(1);
     }
   });
@@ -206,7 +206,7 @@ describe('Прибытие в толпе', () => {
     const unit = spawnUnit(world, 'player', 'cavalry', 57, 50);
     applyCommand(world, { type: 'move', player: 'player', unitIds: [unit.id], col: 62, row: 50 });
     run(world, 25);
-    expect(unit.destination).toBeNull();
+    expect(unit.destination).toBeUndefined();
     expect(unit.x / WORLD.tileSize).toBeGreaterThan(62 - 1);
   });
 
@@ -218,7 +218,7 @@ describe('Прибытие в толпе', () => {
     expect(unit.destination).toEqual(GOAL);
     spawnUnit(world, 'player', 'infantry', GOAL.col, GOAL.row);
     runPinned(world, unit, 0.1);
-    expect(unit.destination).toBeNull();
+    expect(unit.destination).toBeUndefined();
   });
 
   it('дальше settleRadiusTiles и в погоне приказ не снимается', () => {
@@ -266,7 +266,7 @@ describe('Много разных целей', () => {
     const groups = PATHFINDING.flowFieldCacheSize + 5;
     orderGroups(world, groups, PATHFINDING.flowFieldMinGroup);
     updateUnits(world, STEP);
-    expect(world.fieldCache.size).toBe(groups);
+    expect(world.fieldCache.count()).toBe(groups);
     const fields = Array.from({ length: groups }, (_, g) =>
       world.fieldCache.get({ col: 28 + g, row: 45 }, world.blockedTiles),
     );
@@ -280,13 +280,13 @@ describe('Много разных целей', () => {
     const world = emptyWorld();
     orderGroups(world, 20, 1);
     updateUnits(world, STEP);
-    expect(world.fieldCache.size).toBe(0);
+    expect(world.fieldCache.count()).toBe(0);
     const paths = world.units.map((unit) => unit.path);
-    expect(paths.every((path) => path !== null)).toBe(true);
+    expect(paths.every((path) => path !== undefined)).toBe(true);
     run(world, 0.2);
     world.units.forEach((unit, i) => expect(unit.path).toBe(paths[i]));
     run(world, 60);
-    expect(world.units.every((unit) => unit.destination === null)).toBe(true);
+    expect(world.units.every((unit) => unit.destination === undefined)).toBe(true);
     world.units.forEach((unit, i) => {
       expect(Math.hypot(unit.x / WORLD.tileSize - (28.5 + i), unit.y / WORLD.tileSize - 45.5)).toBeLessThan(1.5);
     });
@@ -298,7 +298,7 @@ describe('Много разных целей', () => {
     applyCommand(world, { type: 'attackMove', player: 'player', unitIds: [unit.id], col: 30, row: 30 });
     updateUnits(world, STEP);
     const path = unit.path;
-    expect(path).not.toBeNull();
+    expect(path).not.toBeUndefined();
     for (let i = 0; i < 10; i++) {
       updateCombat(world, STEP);
       updateUnits(world, STEP);

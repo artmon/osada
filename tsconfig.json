@@ -12,6 +12,7 @@
     "isolatedModules": true,
     "verbatimModuleSyntax": true,
     "skipLibCheck": true,
+    "paths": { "platform": ["./src/platform/web.ts"] },
     "noEmit": true
   },
   "include": ["src", "tests"]
