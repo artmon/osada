@@ -1,14 +1,16 @@
 // Что сервер отправляет клиенту: сборка строк снапшота и фильтр тумана (спека §5.3).
 // Чистые функции; состояние «что клиент уже знает» — в ClientView.
 
-import { len } from 'platform';
-import { BUILDINGS } from 'game/constants';
+import { floor, len } from 'platform';
+import { BUILDINGS, PRODUCTION } from 'game/constants';
+import { isProductionBuildingKind } from 'game/construction';
 import { isCellVisible, isUnitVisibleTo, type FogGrid } from 'game/fog';
-import type { Building, PlayerId } from 'game/types';
+import type { Building, PlayerId, ProductionQueue } from 'game/types';
 import type { World } from 'game/world';
 import {
   buildingKindCode,
   buildingKindOfCode,
+  EMPTY_SLOT,
   GONE,
   hpToByte,
   NET,
@@ -16,6 +18,10 @@ import {
   packUnitFlags,
   progressToSteps,
   quantizePos,
+  queueProgressSteps,
+  unitTypeCode,
+  veinCode,
+  VEIN_CODE,
 } from './protocol';
 
 /** Знания одного клиента о мире: по ним считаются разницы. */
@@ -25,10 +31,12 @@ export interface ClientView {
   sentUnits: Set<number>;
   /** Последний отправленный вид каждой известной клиенту постройки (строка протокола). */
   buildings: Map<number, number[]>;
+  /** Кто держал каждую жилу, когда клиент видел её в последний раз (VEIN_CODE). */
+  veins: number[];
 }
 
 export function createClientView(owner: PlayerId): ClientView {
-  return { owner, sentUnits: new Set<number>(), buildings: new Map<number, number[]>() };
+  return { owner, sentUnits: new Set<number>(), buildings: new Map<number, number[]>(), veins: [] };
 }
 
 export interface UnitRows {
@@ -147,4 +155,89 @@ export function packetCount(rows: number[]): number {
   let packets = 1;
   while (packets * NET.unitsPerPacket < units) packets++;
   return packets;
+}
+
+/** Данные для интерфейса клиента — сообщение «hud» (спека §5.3). */
+export interface HudData {
+  /** Время партии, целые секунды. */
+  timeSec: number;
+  /** Сколько живых юнитов у стороны (для лимита армии). */
+  army: number;
+  /** Код владельца каждой жилы в порядке MAP_LAYOUT.veins. */
+  veins: number[];
+  /** Плоские строки очередей по NET.queueRowSize: свои производственные здания. */
+  queues: number[];
+  /** Статистика партии: нанято, потеряно, потрачено золота. */
+  stats: number[];
+}
+
+function pushQueueRow(rows: number[], buildingId: number, queue: ProductionQueue): void {
+  rows.push(buildingId);
+  const current = len(queue.orders) > 0 ? queue.orders[0] : undefined;
+  rows.push(current !== undefined ? queueProgressSteps(current, queue.progressSec) : 0);
+  rows.push(queue.waitingForSlot ? 1 : 0);
+  for (let i = 0; i < PRODUCTION.queueSize; i++) {
+    rows.push(i < len(queue.orders) ? unitTypeCode(queue.orders[i]) : EMPTY_SLOT);
+  }
+}
+
+/**
+ * Собрать данные интерфейса для стороны клиента. Владелец жилы обновляется, только пока её
+ * клетка видима туману стороны: что происходит с жилой в тумане, клиент не узнаёт.
+ */
+export function collectHud(world: World, fog: FogGrid, view: ClientView): HudData {
+  while (len(view.veins) < len(world.veins)) view.veins.push(VEIN_CODE.neutral);
+  for (let i = 0; i < len(world.veins); i++) {
+    const vein = world.veins[i];
+    if (vein.controller === view.owner || isCellVisible(fog, vein.col, vein.row)) {
+      view.veins[i] = veinCode(vein.controller);
+    } else if (view.veins[i] === veinCode(view.owner)) {
+      // Своей жила быть перестала — это клиент знает и без обзора (доход упал).
+      view.veins[i] = VEIN_CODE.neutral;
+    }
+  }
+  const veins: number[] = [];
+  for (const code of view.veins) veins.push(code);
+
+  let army = 0;
+  for (const unit of world.units) {
+    if (unit.owner === view.owner && unit.hp > 0) army++;
+  }
+
+  const queues: number[] = [];
+  pushQueueRow(queues, 0, world.queues[view.owner]);
+  for (const building of world.buildings) {
+    if (building.owner !== view.owner || building.hp <= 0) continue;
+    if (building.kind === 'castle' || !isProductionBuildingKind(building.kind)) continue;
+    if (building.queue === undefined) continue;
+    pushQueueRow(queues, building.id, building.queue);
+  }
+
+  return {
+    timeSec: floor(world.timeSec),
+    army,
+    veins,
+    queues,
+    stats: [world.stats.produced, world.stats.lost, floor(world.stats.goldSpent)],
+  };
+}
+
+function sameNumbers(a: number[], b: number[]): boolean {
+  if (len(a) !== len(b)) return false;
+  for (let i = 0; i < len(a); i++) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+}
+
+/** Совпадают ли два набора данных интерфейса (сервер шлёт «hud» только при изменениях). */
+export function sameHud(a: HudData | undefined, b: HudData): boolean {
+  if (a === undefined) return false;
+  return (
+    a.timeSec === b.timeSec &&
+    a.army === b.army &&
+    sameNumbers(a.veins, b.veins) &&
+    sameNumbers(a.queues, b.queues) &&
+    sameNumbers(a.stats, b.stats)
+  );
 }

@@ -2,7 +2,7 @@
 // Чистый модуль на переносимом диалекте: компилируется и rbxtsc, и tsc (тесты vitest).
 
 import { ceil, floor, len, max, min, round } from 'platform';
-import { BUILDINGS, UNIT_ORDER } from 'game/constants';
+import { BUILDINGS, PRODUCTION, UNIT_ORDER, UNITS } from 'game/constants';
 import type { BuildingKind, PlayerId, UnitType } from 'game/types';
 
 export const NET = {
@@ -19,6 +19,8 @@ export const NET = {
   unitsPerPacket: 80,
   unitRowSize: 5,
   buildingRowSize: 8,
+  /** Строка очереди найма: id здания (0 — замок), прогресс 0..20, ждёт слот 0/1, затем заказы. */
+  queueRowSize: 3 + PRODUCTION.queueSize,
   /** Квантование координат: 1/16 пикселя мира, помещается в u16 (3840 × 16 = 61440). */
   posScale: 16,
   /** Сколько шагов симуляции допускается за кадр сервера; остальное отставание сбрасывается. */
@@ -53,6 +55,16 @@ export const OUTCOME_CODE = {
   /** Матч остановлен из-за ошибки симуляции (спека §8). */
   failed: 3,
 } as const;
+
+/** Кто держит золотую жилу в сообщении «hud». */
+export const VEIN_CODE = {
+  neutral: 0,
+  player: 1,
+  ai: 2,
+} as const;
+
+/** Пустой слот очереди найма в сообщении «hud». */
+export const EMPTY_SLOT = -1;
 
 /** Причина исчезновения юнита у клиента. */
 export const GONE = {
@@ -139,4 +151,16 @@ export function progressToSteps(kind: BuildingKind, progressSec: number | undefi
   const total = BUILDINGS[kind].buildTimeSec;
   if (total === undefined || total <= 0 || progressSec === undefined) return 0;
   return max(0, min(20, floor((progressSec / total) * 20)));
+}
+
+/** Прогресс текущего заказа 0..1 → 0..20 (шаг 5 %). */
+export function queueProgressSteps(unitType: UnitType, progressSec: number): number {
+  const total = UNITS[unitType].buildTimeSec;
+  if (total <= 0) return 0;
+  return max(0, min(20, floor((progressSec / total) * 20)));
+}
+
+export function veinCode(controller: PlayerId | undefined): number {
+  if (controller === undefined) return VEIN_CODE.neutral;
+  return controller === 'player' ? VEIN_CODE.player : VEIN_CODE.ai;
 }

@@ -1,0 +1,275 @@
+// Строки интерфейса Roblox-версии на двух языках (спека .claude/roblox-port.md §6.6).
+// Чистый модуль: тест следит, что наборы ключей у языков совпадают. Числа — из constants.ts.
+
+import { BUILDINGS, COMBAT, ECONOMY, PRODUCTION, SELECTION, UNITS } from 'game/constants';
+import type { BuildingKind, UnitType } from 'game/types';
+
+export type Locale = 'ru' | 'en';
+
+export interface HelpSection {
+  title: string;
+  lines: string[];
+}
+
+export interface Strings {
+  title: string;
+  subtitle: string;
+  menuSolo: string;
+  menuHelp: string;
+  connecting: string;
+  gold: string;
+  perSec: string;
+  veins: string;
+  army: string;
+  surrender: string;
+  surrenderQuestion: string;
+  yes: string;
+  no: string;
+  close: string;
+  victory: string;
+  defeat: string;
+  serverError: string;
+  statTime: string;
+  statProduced: string;
+  statLost: string;
+  statSpent: string;
+  again: string;
+  toMenu: string;
+  demolish: string;
+  queueEmpty: string;
+  queuePaused: string;
+  underConstruction: string;
+  notReady: string;
+  hintDefault: string;
+  hintAttackMove: string;
+  hintPlacement: string;
+  hintBuilding: string;
+  goldShort: string;
+  secShort: string;
+  hp: string;
+  unitNames: Record<UnitType, string>;
+  buildingNames: Record<BuildingKind, string>;
+  help: HelpSection[];
+}
+
+const queueSize = PRODUCTION.queueSize;
+const groups = SELECTION.groupCount;
+const mine = BUILDINGS.mine;
+
+const RU: Strings = {
+  title: 'ОСАДА',
+  subtitle: 'Разрушьте замок противника раньше, чем он разрушит ваш',
+  menuSolo: 'Играть против ИИ',
+  menuHelp: 'Как играть',
+  connecting: 'Подключение…',
+  gold: 'Золото',
+  perSec: '/с',
+  veins: 'жил',
+  army: 'армия',
+  surrender: 'Сдаться',
+  surrenderQuestion: 'Сдаться и закончить партию поражением?',
+  yes: 'Да, сдаться',
+  no: 'Продолжить',
+  close: 'Закрыть',
+  victory: 'ПОБЕДА',
+  defeat: 'ПОРАЖЕНИЕ',
+  serverError: 'ОШИБКА СЕРВЕРА',
+  statTime: 'Время партии',
+  statProduced: 'Нанято юнитов',
+  statLost: 'Потеряно юнитов',
+  statSpent: 'Потрачено золота',
+  again: 'Ещё раз',
+  toMenu: 'В меню',
+  demolish: 'Снести',
+  queueEmpty: 'Очередь пуста',
+  queuePaused: 'лимит армии',
+  underConstruction: 'Строится',
+  notReady: 'Здание ещё строится',
+  hintDefault: 'ЛКМ — выделить / приказ · ПКМ — снять выделение · Q — атака-движение · Пробел — стоп',
+  hintAttackMove: 'Атака-движение: укажите точку (ЛКМ) · ПКМ — отмена',
+  hintPlacement: 'Выберите место постройки (ЛКМ) · ПКМ — отмена',
+  hintBuilding: 'Щелчок по заказу в очереди отменяет его и возвращает золото',
+  goldShort: 'зол.',
+  secShort: 'с',
+  hp: 'HP',
+  unitNames: {
+    infantry: 'Пехота',
+    archer: 'Лучники',
+    cavalry: 'Кавалерия',
+    siege: 'Осадное',
+    builder: 'Строитель',
+  },
+  buildingNames: {
+    castle: 'Замок',
+    tower: 'Башня',
+    wall: 'Стена',
+    barracks: 'Казармы',
+    stable: 'Конюшня',
+    workshop: 'Мастерская',
+    mine: 'Шахта',
+  },
+  help: [
+    {
+      title: 'Цель',
+      lines: [
+        'Вы — синие, противник — красные. Разрушьте его замок раньше, чем он разрушит ваш.',
+        'Стены, башни и замок ломают осадные орудия: по постройкам они бьют ' +
+          `в ${COMBAT.siegeBuildingMultiplier} раза сильнее.`,
+      ],
+    },
+    {
+      title: 'Первые минуты',
+      lines: [
+        '1. Кнопками внизу закажите 2–3 пехотинцев.',
+        '2. Обведите их рамкой и отправьте к золотой жиле — камням с самородками ближе к реке.',
+        `3. Пока отряд стоит у жилы, она даёт +${ECONOMY.veinIncomePerSec} золота/с.`,
+        `4. Наймите строителя и поставьте на жилу шахту за ${mine.cost ?? 0}: доход останется, когда отряд уйдёт.`,
+        '5. Постройте казармы, конюшню и мастерскую, чтобы нанимать в нескольких местах сразу.',
+        '6. Соберите армию с осадными орудиями и ведите её через мост к замку противника.',
+      ],
+    },
+    {
+      title: 'Золото и армия',
+      lines: [
+        `Замок приносит +${ECONOMY.castleIncomePerSec}/с, каждая ваша жила — ещё +${ECONOMY.veinIncomePerSec}/с.`,
+        `Жила ваша, если ваш юнит стоит не дальше ${ECONOMY.veinControlRadiusTiles} клеток от неё, ` +
+          'а врагов рядом нет, либо на ней стоит ваша шахта.',
+        `В очереди до ${queueSize} заказов. Щелчок по заказу отменяет его и возвращает золото.`,
+        `В армии не больше ${ECONOMY.armyLimit} юнитов, строители тоже считаются.`,
+      ],
+    },
+    {
+      title: 'Кто кого бьёт',
+      lines: [
+        `Пехота (${UNITS.infantry.cost}) сильна против кавалерии и осадных орудий.`,
+        `Лучники (${UNITS.archer.cost}) бьют издалека и сильны против пехоты.`,
+        `Кавалерия (${UNITS.cavalry.cost}) быстрая, ловит лучников и осадные орудия.`,
+        `Осадное орудие (${UNITS.siege.cost}) ломает постройки, но слабо против юнитов.`,
+        `Строитель (${UNITS.builder.cost}) строит здания и не воюет.`,
+      ],
+    },
+    {
+      title: 'Управление',
+      lines: [
+        'Левый щелчок по своему юниту — выделить; зажать и обвести — выделить группу; Shift — добавить.',
+        'Ctrl + A — выделить всю армию. Правый щелчок — снять выделение.',
+        'Левый щелчок по земле — идти, по врагу — атаковать.',
+        'Q, затем левый щелчок — идти и атаковать всех по пути. Пробел — остановиться.',
+        `Ctrl + 1–${groups} — запомнить отряд, 1–${groups} — выбрать его.`,
+        'Камера: WASD или стрелки, край экрана, зажатая правая кнопка, колесо — приближение, щелчок по миникарте.',
+        'Строитель: кнопка постройки внизу, затем левый щелчок по месту. ' +
+          'Левый щелчок по недостроенному зданию отправляет выделенных строителей достраивать.',
+      ],
+    },
+  ],
+};
+
+const EN: Strings = {
+  title: 'SIEGE',
+  subtitle: 'Destroy the enemy castle before yours falls',
+  menuSolo: 'Play vs AI',
+  menuHelp: 'How to play',
+  connecting: 'Connecting…',
+  gold: 'Gold',
+  perSec: '/s',
+  veins: 'veins',
+  army: 'army',
+  surrender: 'Surrender',
+  surrenderQuestion: 'Surrender and end the match as a defeat?',
+  yes: 'Yes, surrender',
+  no: 'Keep playing',
+  close: 'Close',
+  victory: 'VICTORY',
+  defeat: 'DEFEAT',
+  serverError: 'SERVER ERROR',
+  statTime: 'Match time',
+  statProduced: 'Units trained',
+  statLost: 'Units lost',
+  statSpent: 'Gold spent',
+  again: 'Play again',
+  toMenu: 'Menu',
+  demolish: 'Demolish',
+  queueEmpty: 'Queue is empty',
+  queuePaused: 'army limit',
+  underConstruction: 'Under construction',
+  notReady: 'Building is not finished yet',
+  hintDefault: 'LMB — select / order · RMB — deselect · Q — attack-move · Space — stop',
+  hintAttackMove: 'Attack-move: pick a point (LMB) · RMB — cancel',
+  hintPlacement: 'Pick a place for the building (LMB) · RMB — cancel',
+  hintBuilding: 'Click a queued order to cancel it and get the gold back',
+  goldShort: 'gold',
+  secShort: 's',
+  hp: 'HP',
+  unitNames: {
+    infantry: 'Infantry',
+    archer: 'Archers',
+    cavalry: 'Cavalry',
+    siege: 'Siege',
+    builder: 'Builder',
+  },
+  buildingNames: {
+    castle: 'Castle',
+    tower: 'Tower',
+    wall: 'Wall',
+    barracks: 'Barracks',
+    stable: 'Stable',
+    workshop: 'Workshop',
+    mine: 'Mine',
+  },
+  help: [
+    {
+      title: 'Goal',
+      lines: [
+        'You are blue, the enemy is red. Destroy the enemy castle before yours falls.',
+        'Walls, towers and the castle are broken by siege engines: they deal ' +
+          `${COMBAT.siegeBuildingMultiplier}× damage to buildings.`,
+      ],
+    },
+    {
+      title: 'First minutes',
+      lines: [
+        '1. Use the buttons at the bottom to train 2–3 infantry.',
+        '2. Drag a box around them and send them to a gold vein — rocks with nuggets near the river.',
+        `3. While the squad stands by the vein it gives +${ECONOMY.veinIncomePerSec} gold/s.`,
+        `4. Train a builder and put a mine on the vein for ${mine.cost ?? 0}: the income stays when the squad leaves.`,
+        '5. Build barracks, a stable and a workshop to train in several places at once.',
+        '6. Gather an army with siege engines and lead it across a bridge to the enemy castle.',
+      ],
+    },
+    {
+      title: 'Gold and army',
+      lines: [
+        `The castle gives +${ECONOMY.castleIncomePerSec}/s, each vein you hold adds +${ECONOMY.veinIncomePerSec}/s.`,
+        `A vein is yours while your unit stands within ${ECONOMY.veinControlRadiusTiles} tiles of it ` +
+          'with no enemies nearby, or while your mine stands on it.',
+        `A queue holds up to ${queueSize} orders. Click an order to cancel it and get the gold back.`,
+        `The army is limited to ${ECONOMY.armyLimit} units, builders included.`,
+      ],
+    },
+    {
+      title: 'Who beats whom',
+      lines: [
+        `Infantry (${UNITS.infantry.cost}) is strong against cavalry and siege engines.`,
+        `Archers (${UNITS.archer.cost}) shoot from afar and are strong against infantry.`,
+        `Cavalry (${UNITS.cavalry.cost}) is fast and hunts archers and siege engines.`,
+        `Siege engine (${UNITS.siege.cost}) breaks buildings but is weak against units.`,
+        `Builder (${UNITS.builder.cost}) constructs buildings and does not fight.`,
+      ],
+    },
+    {
+      title: 'Controls',
+      lines: [
+        'Left-click your unit to select it; drag a box to select a group; Shift adds to the selection.',
+        'Ctrl + A selects the whole army. Right-click clears the selection.',
+        'Left-click the ground to move, an enemy to attack.',
+        'Q, then left-click — move and attack everything on the way. Space — stop.',
+        `Ctrl + 1–${groups} saves a squad, 1–${groups} selects it.`,
+        'Camera: WASD or arrows, screen edge, hold the right button, wheel to zoom, click the minimap.',
+        'Builder: press a building button at the bottom, then left-click the spot. ' +
+          'Left-click an unfinished building to send the selected builders to finish it.',
+      ],
+    },
+  ],
+};
+
+export const STRINGS: Record<Locale, Strings> = { ru: RU, en: EN };

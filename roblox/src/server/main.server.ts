@@ -1,10 +1,18 @@
-// Сервер «Осады», этап R1: соло-матч на каждого игрока, тик симуляции, приём команд,
-// репликация с фильтром тумана, замеры (спека .claude/roblox-port.md §5, §8).
+// Сервер «Осады»: соло-матч на каждого игрока, тик симуляции, приём команд,
+// репликация с фильтром тумана, данные интерфейса, замеры (спека .claude/roblox-port.md §5, §8).
 
 import { allowCommand, createRateLimiter, decodeCommand, type RateLimiter } from "../shared/commands";
 import { advanceMatch, createSoloMatch, snapshotDue, type MatchCore } from "../shared/matchCore";
 import { NET, OP, OUTCOME_CODE, ownerCode } from "../shared/protocol";
-import { collectBuildingChanges, collectUnitRows, createClientView, packetCount } from "../shared/replication";
+import {
+	collectBuildingChanges,
+	collectHud,
+	collectUnitRows,
+	createClientView,
+	packetCount,
+	sameHud,
+	type HudData,
+} from "../shared/replication";
 import { createRemotes, packUnitRows } from "../shared/wire";
 
 const Players = game.GetService("Players");
@@ -28,6 +36,8 @@ interface ServerMatch {
 	lastGold: number;
 	lastIncome: number;
 	lastOutcome: number;
+	/** Последние отправленные данные интерфейса: «hud» уходит только при изменениях. */
+	lastHud: HudData | undefined;
 	loggedDroppedSec: number;
 }
 
@@ -63,6 +73,7 @@ function sendHello(match: ServerMatch): void {
 	// Клиент начинает с чистого листа: сбрасываем то, что считали ему известным.
 	match.core.view = createClientView(match.core.side);
 	match.forceState = true;
+	match.lastHud = undefined;
 	remotes.state.FireClient(match.player, "hello", ownerCode(match.core.side));
 }
 
@@ -83,6 +94,7 @@ function startMatch(player: Player): void {
 		lastGold: -1,
 		lastIncome: -1,
 		lastOutcome: -1,
+		lastHud: undefined,
 		loggedDroppedSec: 0,
 	};
 	matches.set(player.UserId, match);
@@ -132,7 +144,6 @@ remotes.command.OnServerEvent.Connect((player, op, a, b, c, ids) => {
 	}
 	if (match.failed || match.core.world.outcome !== "playing") return;
 
-
 	const cleanIds: number[] = [];
 	if (ids !== undefined) {
 		if (!typeIs(ids, "table")) {
@@ -178,6 +189,13 @@ function replicate(match: ServerMatch): void {
 		metrics.packetMaxBytes = math.max(metrics.packetMaxBytes, bytes);
 	}
 
+	// Время, армия, жилы, очереди и статистика: меняются редко, идут отдельным сообщением.
+	const hud = collectHud(world, core.fog, core.view);
+	if (!sameHud(match.lastHud, hud)) {
+		match.lastHud = hud;
+		remotes.state.FireClient(match.player, "hud", hud.timeSec, hud.army, hud.veins, hud.queues, hud.stats);
+	}
+
 	const gold = math.floor(world.gold[core.side]);
 	const income = world.incomePerSec[core.side];
 	const outcome = outcomeCode(match);
@@ -215,7 +233,8 @@ function logFinished(match: ServerMatch): void {
 	print(
 		`${LOG} матч завершён: режим=соло userId=${match.player.UserId} исход=${outcome} ` +
 			`время_партии=${string.format("%.0f", world.timeSec)}с ` +
-			`длительность=${string.format("%.0f", os.clock() - match.startedAtSec)}с`,
+			`длительность=${string.format("%.0f", os.clock() - match.startedAtSec)}с ` +
+			`нанято=${world.stats.produced} потеряно=${world.stats.lost} потрачено=${math.floor(world.stats.goldSpent)}`,
 	);
 }
 

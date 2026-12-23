@@ -10,6 +10,11 @@ const Workspace = game.GetService("Workspace");
 
 const S = VIEW.studsPerTile;
 const PARKED = new CFrame(0, -500, 0);
+/**
+ * Юниты крупнее «честного» масштаба, а постройки ниже: с наклонной камеры фигурки
+ * должны читаться и не прятаться за стенами (проверка R1, спека §10).
+ */
+const UNIT_SCALE = 1.35;
 /** Сдвиг меньше этого (пиксели мира) не меняет направление взгляда юнита. */
 const TURN_THRESHOLD_PX = 0.5;
 
@@ -52,36 +57,54 @@ const UNIT_SPECS: Record<UnitType, PartSpec[]> = {
 
 const BUILDING_SPECS: Record<BuildingKind, PartSpec[]> = {
 	castle: [
-		{ size: new Vector3(12, 8, 12), offset: new Vector3(0, 4, 0), color: PALETTE.stone },
-		{ size: new Vector3(3.4, 11, 3.4), offset: new Vector3(-6, 5.5, -6), color: PALETTE.stoneDark },
-		{ size: new Vector3(3.4, 11, 3.4), offset: new Vector3(6, 5.5, -6), color: PALETTE.stoneDark },
-		{ size: new Vector3(3.4, 11, 3.4), offset: new Vector3(-6, 5.5, 6), color: PALETTE.stoneDark },
-		{ size: new Vector3(3.4, 11, 3.4), offset: new Vector3(6, 5.5, 6), color: PALETTE.stoneDark },
-		{ size: new Vector3(5, 2, 5), offset: new Vector3(0, 9, 0) },
+		{ size: new Vector3(12, 4.4, 12), offset: new Vector3(0, 2.2, 0), color: PALETTE.stone },
+		{ size: new Vector3(3.4, 6, 3.4), offset: new Vector3(-6, 3, -6), color: PALETTE.stoneDark },
+		{ size: new Vector3(3.4, 6, 3.4), offset: new Vector3(6, 3, -6), color: PALETTE.stoneDark },
+		{ size: new Vector3(3.4, 6, 3.4), offset: new Vector3(-6, 3, 6), color: PALETTE.stoneDark },
+		{ size: new Vector3(3.4, 6, 3.4), offset: new Vector3(6, 3, 6), color: PALETTE.stoneDark },
+		{ size: new Vector3(5, 1.6, 5), offset: new Vector3(0, 5.2, 0) },
 	],
 	tower: [
-		{ size: new Vector3(3, 9, 3), offset: new Vector3(0, 4.5, 0), color: PALETTE.stoneDark },
-		{ size: new Vector3(3.6, 1.2, 3.6), offset: new Vector3(0, 9.6, 0) },
+		{ size: new Vector3(3, 5.6, 3), offset: new Vector3(0, 2.8, 0), color: PALETTE.stoneDark },
+		{ size: new Vector3(3.6, 1, 3.6), offset: new Vector3(0, 6.1, 0) },
 	],
-	wall: [{ size: new Vector3(S, 4, S), offset: new Vector3(0, 2, 0), color: PALETTE.stone }],
+	wall: [{ size: new Vector3(S, 2.4, S), offset: new Vector3(0, 1.2, 0), color: PALETTE.stone }],
 	barracks: [
-		{ size: new Vector3(7, 4, 7), offset: new Vector3(0, 2, 0), color: PALETTE.wood },
-		{ size: new Vector3(7.5, 1.2, 7.5), offset: new Vector3(0, 4.6, 0) },
+		{ size: new Vector3(7, 3, 7), offset: new Vector3(0, 1.5, 0), color: PALETTE.wood },
+		{ size: new Vector3(7.5, 1, 7.5), offset: new Vector3(0, 3.5, 0) },
 	],
 	stable: [
-		{ size: new Vector3(7, 3.2, 7), offset: new Vector3(0, 1.6, 0), color: PALETTE.woodLight },
-		{ size: new Vector3(7.5, 1, 7.5), offset: new Vector3(0, 3.7, 0) },
+		{ size: new Vector3(7, 2.6, 7), offset: new Vector3(0, 1.3, 0), color: PALETTE.woodLight },
+		{ size: new Vector3(7.5, 0.9, 7.5), offset: new Vector3(0, 3.05, 0) },
 	],
 	workshop: [
-		{ size: new Vector3(7, 4.6, 7), offset: new Vector3(0, 2.3, 0), color: PALETTE.woodDark },
-		{ size: new Vector3(7.5, 1, 7.5), offset: new Vector3(0, 5.1, 0) },
-		{ size: new Vector3(1.4, 3, 1.4), offset: new Vector3(2, 6.5, 2), color: PALETTE.stoneDark },
+		{ size: new Vector3(7, 3.2, 7), offset: new Vector3(0, 1.6, 0), color: PALETTE.woodDark },
+		{ size: new Vector3(7.5, 0.9, 7.5), offset: new Vector3(0, 3.65, 0) },
+		{ size: new Vector3(1.4, 2, 1.4), offset: new Vector3(2, 4.9, 2), color: PALETTE.stoneDark },
 	],
 	mine: [
-		{ size: new Vector3(3.4, 2.4, 3.4), offset: new Vector3(0, 1.2, 0), color: PALETTE.stoneDark },
-		{ size: new Vector3(3.7, 0.8, 3.7), offset: new Vector3(0, 2.8, 0) },
+		{ size: new Vector3(3.4, 2, 3.4), offset: new Vector3(0, 1, 0), color: PALETTE.stoneDark },
+		{ size: new Vector3(3.7, 0.7, 3.7), offset: new Vector3(0, 2.35, 0) },
 	],
 };
+
+function specsHeight(specs: PartSpec[], scale: number): number {
+	let top = 0;
+	for (const spec of specs) top = math.max(top, (spec.offset.Y + spec.size.Y / 2) * scale);
+	return top;
+}
+
+/** Высота фигурки юнита в стадах — над ней рисуется полоска HP. */
+export function unitHeight(unitType: UnitType): number {
+	return specsHeight(UNIT_SPECS[unitType], UNIT_SCALE);
+}
+
+export function buildingHeight(kind: BuildingKind): number {
+	return specsHeight(BUILDING_SPECS[kind], 1);
+}
+
+/** Высота, на которой луч курсора «попадает в юнита»: примерно середина фигурки. */
+export const UNIT_PICK_HEIGHT = 1.4;
 
 interface UnitVisual {
 	unitType: UnitType;
@@ -143,9 +166,15 @@ export class EntityView {
 		const offsets: CFrame[] = [];
 		const teamParts: Part[] = [];
 		for (const spec of UNIT_SPECS[unit.type]) {
-			const part = makePart(this.unitsFolder, spec.size, new Vector3(0, -500, 0), spec.color ?? PALETTE.own, spec.shape);
+			const part = makePart(
+				this.unitsFolder,
+				spec.size.mul(UNIT_SCALE),
+				new Vector3(0, -500, 0),
+				spec.color ?? PALETTE.own,
+				spec.shape,
+			);
 			parts.push(part);
-			offsets.push(new CFrame(spec.offset));
+			offsets.push(new CFrame(spec.offset.mul(UNIT_SCALE)));
 			if (spec.color === undefined) teamParts.push(part);
 		}
 		return { unitType: unit.type, parts, offsets, teamParts, own: undefined, yaw: 0 };

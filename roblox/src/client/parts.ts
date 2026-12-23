@@ -2,7 +2,6 @@
 
 export const PALETTE = {
 	grass: Color3.fromRGB(96, 138, 72),
-	apron: Color3.fromRGB(38, 44, 34),
 	forestFloor: Color3.fromRGB(62, 98, 54),
 	trunk: Color3.fromRGB(94, 66, 42),
 	canopy: Color3.fromRGB(46, 102, 52),

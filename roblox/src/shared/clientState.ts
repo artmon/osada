@@ -9,6 +9,7 @@ import type { BuildingKind, PlayerId, UnitType } from 'game/types';
 import {
   buildingKindOfCode,
   dequantizePos,
+  EMPTY_SLOT,
   flagsAttacking,
   flagsOwnerCode,
   flagsUnitTypeCode,
@@ -53,6 +54,21 @@ export interface ClientBuilding {
   progress: number;
 }
 
+/** Очередь найма своего здания, как её показывает интерфейс. */
+export interface ClientQueue {
+  orders: UnitType[];
+  /** Прогресс текущего заказа 0..1. */
+  progress: number;
+  /** Заказ готов, но армия на лимите. */
+  waiting: boolean;
+}
+
+export interface ClientStats {
+  produced: number;
+  lost: number;
+  goldSpent: number;
+}
+
 export interface ClientStore {
   owner: PlayerId;
   units: Map<number, ClientUnit>;
@@ -66,6 +82,15 @@ export interface ClientStore {
   incomePerSec: number;
   outcome: number;
   lastSeq: number;
+  /** Время партии, сек (приходит раз в секунду). */
+  timeSec: number;
+  /** Живых своих юнитов (лимит армии считается по серверу, а не по видимым моделям). */
+  army: number;
+  /** Код владельца каждой жилы (VEIN_CODE) в порядке MAP_LAYOUT.veins; neutral — ничья или неизвестно. */
+  veins: number[];
+  /** Очереди найма по id здания; 0 — замок. */
+  queues: Map<number, ClientQueue>;
+  stats: ClientStats;
 }
 
 export function createClientStore(owner: PlayerId): ClientStore {
@@ -80,6 +105,11 @@ export function createClientStore(owner: PlayerId): ClientStore {
     incomePerSec: 0,
     outcome: OUTCOME_CODE.playing,
     lastSeq: 0,
+    timeSec: 0,
+    army: 0,
+    veins: [],
+    queues: new Map<number, ClientQueue>(),
+    stats: { produced: 0, lost: 0, goldSpent: 0 },
   };
 }
 
@@ -200,6 +230,43 @@ export function applyState(
     if (seq - goneAt > 50) expired.push(id);
   }
   for (const id of expired) store.goneSeq.delete(id);
+}
+
+/** Применить сообщение «hud»: время, армия, жилы, очереди найма, статистика. */
+export function applyHud(
+  store: ClientStore,
+  timeSec: number,
+  army: number,
+  veins: number[],
+  queues: number[],
+  stats: number[],
+): void {
+  store.timeSec = timeSec;
+  store.army = army;
+  const owners: number[] = [];
+  for (const code of veins) owners.push(code);
+  store.veins = owners;
+  store.queues.clear();
+  for (let i = 0; i + NET.queueRowSize <= len(queues); i += NET.queueRowSize) {
+    const orders: UnitType[] = [];
+    for (let slot = 3; slot < NET.queueRowSize; slot++) {
+      const code = queues[i + slot];
+      if (code === EMPTY_SLOT) continue;
+      const unitType = unitTypeOfCode(code);
+      if (unitType !== undefined) orders.push(unitType);
+    }
+    store.queues.set(queues[i], { orders, progress: queues[i + 1] / 20, waiting: queues[i + 2] === 1 });
+  }
+  if (len(stats) >= 3) store.stats = { produced: stats[0], lost: stats[1], goldSpent: stats[2] };
+}
+
+/** Где юнит нарисован в момент `nowSec` (пиксели мира): интерполяция между двумя снапшотами. */
+export function unitDrawX(unit: ClientUnit, nowSec: number): number {
+  return unit.fromX + (unit.x - unit.fromX) * interpolationAlpha(unit, nowSec);
+}
+
+export function unitDrawY(unit: ClientUnit, nowSec: number): number {
+  return unit.fromY + (unit.y - unit.fromY) * interpolationAlpha(unit, nowSec);
 }
 
 /** Убрать юнитов, которых давно нет в снапшотах. Возвращает число убранных. */

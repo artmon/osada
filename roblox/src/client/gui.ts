@@ -1,0 +1,181 @@
+// Общие кирпичики интерфейса в стиле «тёмное дерево» (спека §6.5): панели, подписи, кнопки.
+// Панели масштабируются целиком через UIScale — раскладка задаётся в пикселях для высоты 900.
+
+const Workspace = game.GetService("Workspace");
+
+export const THEME = {
+	panel: Color3.fromRGB(38, 29, 21),
+	panelEdge: Color3.fromRGB(112, 84, 52),
+	button: Color3.fromRGB(74, 55, 37),
+	buttonHover: Color3.fromRGB(98, 73, 48),
+	buttonDisabled: Color3.fromRGB(48, 40, 33),
+	slot: Color3.fromRGB(26, 20, 15),
+	text: Color3.fromRGB(238, 226, 198),
+	textDim: Color3.fromRGB(160, 146, 122),
+	gold: Color3.fromRGB(240, 198, 72),
+	good: Color3.fromRGB(110, 200, 96),
+	warn: Color3.fromRGB(228, 180, 60),
+	bad: Color3.fromRGB(214, 74, 60),
+	own: Color3.fromRGB(70, 124, 232),
+	enemy: Color3.fromRGB(214, 70, 58),
+} as const;
+
+const REFERENCE_HEIGHT = 900;
+const scales: UIScale[] = [];
+
+function currentScale(): number {
+	const camera = Workspace.CurrentCamera;
+	const height = camera !== undefined ? camera.ViewportSize.Y : REFERENCE_HEIGHT;
+	return math.clamp(height / REFERENCE_HEIGHT, 0.6, 1.6);
+}
+
+/** Пересчитать масштаб всех панелей под текущий размер окна. */
+export function refreshScales(): void {
+	const scale = currentScale();
+	for (const item of scales) item.Scale = scale;
+}
+
+function addScale(target: GuiObject): void {
+	const scale = new Instance("UIScale");
+	scale.Scale = currentScale();
+	scale.Parent = target;
+	scales.push(scale);
+}
+
+export function makeScreenGui(name: string, order: number, parent: Instance): ScreenGui {
+	const gui = new Instance("ScreenGui");
+	gui.Name = name;
+	gui.ResetOnSpawn = false;
+	gui.IgnoreGuiInset = true;
+	gui.DisplayOrder = order;
+	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling;
+	gui.Parent = parent;
+	return gui;
+}
+
+/**
+ * Прозрачный контейнер с общим масштабом для нескольких панелей: их взаимное расположение
+ * задаётся в пикселях раскладки и не разъезжается при смене размера окна.
+ */
+export function makeDock(parent: Instance, size: UDim2, position: UDim2, anchor: Vector2): Frame {
+	const frame = new Instance("Frame");
+	frame.Size = size;
+	frame.Position = position;
+	frame.AnchorPoint = anchor;
+	frame.BackgroundTransparency = 1;
+	frame.BorderSizePixel = 0;
+	addScale(frame);
+	frame.Parent = parent;
+	return frame;
+}
+
+/**
+ * Панель с рамкой; `Active` — щелчки по ней не проходят в мир. Масштабируется от своей
+ * точки привязки; внутри дока (`scaled = false`) масштаб берётся у дока.
+ */
+export function makePanel(parent: Instance, size: UDim2, position: UDim2, anchor: Vector2, scaled = true): Frame {
+	const frame = new Instance("Frame");
+	frame.Size = size;
+	frame.Position = position;
+	frame.AnchorPoint = anchor;
+	frame.BackgroundColor3 = THEME.panel;
+	frame.BackgroundTransparency = 0.08;
+	frame.BorderSizePixel = 0;
+	frame.Active = true;
+	const corner = new Instance("UICorner");
+	corner.CornerRadius = new UDim(0, 6);
+	corner.Parent = frame;
+	const stroke = new Instance("UIStroke");
+	stroke.Color = THEME.panelEdge;
+	stroke.Thickness = 2;
+	stroke.Parent = frame;
+	if (scaled) addScale(frame);
+	frame.Parent = parent;
+	return frame;
+}
+
+export function makeFrame(parent: Instance, size: UDim2, position: UDim2, color: Color3): Frame {
+	const frame = new Instance("Frame");
+	frame.Size = size;
+	frame.Position = position;
+	frame.BackgroundColor3 = color;
+	frame.BorderSizePixel = 0;
+	frame.Parent = parent;
+	return frame;
+}
+
+export function makeLabel(
+	parent: Instance,
+	size: UDim2,
+	position: UDim2,
+	text: string,
+	textSize: number,
+	bold = false,
+): TextLabel {
+	const label = new Instance("TextLabel");
+	label.Size = size;
+	label.Position = position;
+	label.BackgroundTransparency = 1;
+	label.Font = bold ? Enum.Font.SourceSansBold : Enum.Font.SourceSansSemibold;
+	label.TextSize = textSize;
+	label.TextColor3 = THEME.text;
+	label.TextXAlignment = Enum.TextXAlignment.Left;
+	label.TextYAlignment = Enum.TextYAlignment.Center;
+	label.Text = text;
+	label.Parent = parent;
+	return label;
+}
+
+export function makeButton(parent: Instance, size: UDim2, position: UDim2, text: string, textSize: number): TextButton {
+	const button = new Instance("TextButton");
+	button.Size = size;
+	button.Position = position;
+	button.BackgroundColor3 = THEME.button;
+	button.BorderSizePixel = 0;
+	button.AutoButtonColor = false;
+	button.Font = Enum.Font.SourceSansBold;
+	button.TextSize = textSize;
+	button.TextColor3 = THEME.text;
+	button.Text = text;
+	const corner = new Instance("UICorner");
+	corner.CornerRadius = new UDim(0, 5);
+	corner.Parent = button;
+	const stroke = new Instance("UIStroke");
+	stroke.Color = THEME.panelEdge;
+	stroke.Thickness = 1;
+	stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border;
+	stroke.Parent = button;
+	// Базовый цвет запоминается при наведении: у слотов очереди он свой, не THEME.button.
+	let baseColor = button.BackgroundColor3;
+	let hovered = false;
+	button.MouseEnter.Connect(() => {
+		if (!button.Active || hovered) return;
+		hovered = true;
+		baseColor = button.BackgroundColor3;
+		button.BackgroundColor3 = THEME.buttonHover;
+	});
+	button.MouseLeave.Connect(() => {
+		if (!hovered) return;
+		hovered = false;
+		if (button.Active) button.BackgroundColor3 = baseColor;
+	});
+	button.Parent = parent;
+	return button;
+}
+
+/** Включить/выключить кнопку: выключенная тусклая и не реагирует на щелчок. */
+export function setButtonEnabled(button: TextButton, enabled: boolean): void {
+	if (button.Active === enabled) return;
+	button.Active = enabled;
+	button.BackgroundColor3 = enabled ? THEME.button : THEME.buttonDisabled;
+	button.TextColor3 = enabled ? THEME.text : THEME.textDim;
+}
+
+/** Подпись меняется только при изменении текста: лишние присваивания перерисовывают GUI. */
+export function setText(label: TextLabel | TextButton, text: string): void {
+	if (label.Text !== text) label.Text = text;
+}
+
+export function setVisible(object: GuiObject, visible: boolean): void {
+	if (object.Visible !== visible) object.Visible = visible;
+}

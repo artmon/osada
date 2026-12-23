@@ -1,11 +1,13 @@
-// Клиент «Осады», этап R1: местность, камера, приём состояния и снапшотов, отрисовка
-// юнитов и построек, туман (спека .claude/roblox-port.md §6). Ввод и HUD — этап R2.
+// Клиент «Осады» (спека .claude/roblox-port.md §6): местность, камера, приём состояния и
+// снапшотов, отрисовка юнитов и построек, туман, ввод, HUD, меню и экран итога.
 
 import { MAP_LAYOUT } from "game/constants";
 import { createFogGrid, recomputeFog, type FogGrid } from "game/fog";
 import { createMap } from "game/map";
-import { VIEW } from "../shared/cameraMath";
+import type { PlayerId } from "game/types";
+import { MAP_STUDS, VIEW } from "../shared/cameraMath";
 import {
+	applyHud,
 	applySnapshotRows,
 	applyState,
 	buildFogSource,
@@ -13,20 +15,34 @@ import {
 	dropStaleUnits,
 	type ClientStore,
 } from "../shared/clientState";
-import { OP, OUTCOME_CODE, ownerOfCode, unitTypeCode } from "../shared/protocol";
+import { cancelRecruitArgs, createSelection, recruitArgs } from "../shared/hudModel";
+import { OP, OUTCOME_CODE, ownerOfCode } from "../shared/protocol";
+import { STRINGS, type Locale } from "../shared/strings";
 import { unpackUnitRows, waitForRemotes } from "../shared/wire";
 import { CameraController } from "./camera";
 import { EntityView } from "./entities";
 import { FogView } from "./fogView";
+import { makeScreenGui, refreshScales } from "./gui";
+import { Hud } from "./hud";
+import { InputController } from "./input";
+import { Minimap } from "./minimap";
+import { Overlays } from "./overlays";
+import { Screens } from "./screens";
 import { buildTerrain } from "./terrain";
 
+const LocalizationService = game.GetService("LocalizationService");
 const Players = game.GetService("Players");
 const RunService = game.GetService("RunService");
-const UserInputService = game.GetService("UserInputService");
+const StarterGui = game.GetService("StarterGui");
 const Workspace = game.GetService("Workspace");
 
 const LOG = "[Osada]";
 const FOG_INTERVAL_SEC = 0.2;
+const HUD_INTERVAL_SEC = 0.1;
+/** Сервер принимает ready не чаще раза в секунду — повтор, если ответа нет. */
+const READY_RETRY_SEC = 2;
+
+// --- Мир ----------------------------------------------------------------------------------
 
 const worldFolder = new Instance("Folder");
 worldFolder.Name = "OsadaWorld";
@@ -35,9 +51,12 @@ worldFolder.Parent = Workspace;
 const map = createMap();
 const terrain = buildTerrain(worldFolder);
 const fogView = new FogView(worldFolder, terrain);
+// До начала партии вся карта под туманом: за меню не видно ни леса, ни жил.
+fogView.apply(createFogGrid(map, "player"));
 const entities = new EntityView(worldFolder);
+const overlays = new Overlays(worldFolder);
 
-function castleFocus(owner: "player" | "ai"): Vector2 {
+function castleFocus(owner: PlayerId): Vector2 {
 	const castle = MAP_LAYOUT.bases[owner].castle;
 	return new Vector2(
 		(castle.col + castle.cols / 2) * VIEW.studsPerTile,
@@ -51,52 +70,104 @@ const cameraController = new CameraController(startFocus.X, startFocus.Y);
 let store: ClientStore | undefined;
 let fog: FogGrid | undefined;
 let fogTimerSec = 0;
+let hudTimerSec = 0;
+let hudDirty = true;
 let snapshotErrors = 0;
 let renderErrors = 0;
+let outcomeShown = false;
+/** Когда отправлен ready, на который ещё нет ответа; undefined — не ждём. */
+let readySentAtSec: number | undefined;
 
-// --- Временная строка состояния: полноценный HUD появится на этапе R2 -------------------
+// --- Интерфейс ----------------------------------------------------------------------------
 
-const statusGui = new Instance("ScreenGui");
-statusGui.Name = "OsadaStatus";
-statusGui.ResetOnSpawn = false;
-statusGui.IgnoreGuiInset = true;
-const statusLabel = new Instance("TextLabel");
-statusLabel.Size = new UDim2(0, 560, 0, 28);
-statusLabel.Position = new UDim2(0, 12, 0, 44);
-statusLabel.BackgroundColor3 = Color3.fromRGB(26, 22, 16);
-statusLabel.BackgroundTransparency = 0.25;
-statusLabel.TextColor3 = Color3.fromRGB(236, 224, 196);
-statusLabel.TextXAlignment = Enum.TextXAlignment.Left;
-statusLabel.Font = Enum.Font.SourceSansSemibold;
-statusLabel.TextSize = 18;
-statusLabel.Text = "  Подключение…";
-statusLabel.Parent = statusGui;
-statusGui.Parent = Players.LocalPlayer.WaitForChild("PlayerGui");
-
-function outcomeText(outcome: number): string {
-	if (outcome === OUTCOME_CODE.victory) return " · ПОБЕДА";
-	if (outcome === OUTCOME_CODE.defeat) return " · ПОРАЖЕНИЕ";
-	if (outcome === OUTCOME_CODE.failed) return " · ОШИБКА СЕРВЕРА";
-	return "";
-}
-
-function updateStatus(current: ClientStore): void {
-	let own = 0;
-	let enemy = 0;
-	for (const [, unit] of current.units) {
-		if (unit.owner === current.owner) own++;
-		else enemy++;
+// Системные панели Roblox не нужны: аватара и инвентаря нет, цифры заняты отрядами.
+// Окно чата лежит поверх левой части поля и перехватывает щелчки (проверка R2 в Studio);
+// в соло он не нужен, для PvP вернётся отдельным решением (этап R5).
+task.spawn(() => {
+	for (let attempt = 0; attempt < 10; attempt++) {
+		const [ok] = pcall(() => {
+			StarterGui.SetCoreGuiEnabled(Enum.CoreGuiType.Backpack, false);
+			StarterGui.SetCoreGuiEnabled(Enum.CoreGuiType.PlayerList, false);
+			StarterGui.SetCoreGuiEnabled(Enum.CoreGuiType.Health, false);
+			StarterGui.SetCoreGuiEnabled(Enum.CoreGuiType.EmotesMenu, false);
+			StarterGui.SetCoreGuiEnabled(Enum.CoreGuiType.Chat, false);
+		});
+		if (ok) return;
+		task.wait(0.5);
 	}
-	statusLabel.Text =
-		`  Золото ${current.gold} (+${string.format("%.1f", current.incomePerSec)}/с) · ` +
-		`свои ${own} · враги в поле зрения ${enemy} · построек ${current.buildings.size()}` +
-		outcomeText(current.outcome);
+	warn(`${LOG} не удалось скрыть системные панели Roblox`);
+});
+
+const locale: Locale = string.sub(LocalizationService.RobloxLocaleId, 1, 2) === "ru" ? "ru" : "en";
+const strings = STRINGS[locale];
+
+const remotes = waitForRemotes();
+const playerGui = Players.LocalPlayer.WaitForChild("PlayerGui");
+const hudGui = makeScreenGui("OsadaHud", 10, playerGui);
+const screensGui = makeScreenGui("OsadaScreens", 20, playerGui);
+
+const selection = createSelection();
+
+function send(args: number[], ids: number[]): void {
+	remotes.command.FireServer(args[0], args[1], args[2], args[3], ids);
 }
+
+function requestMatch(): void {
+	readySentAtSec = os.clock();
+	screens.setConnecting();
+	remotes.command.FireServer(OP.ready, 0, 0, 0, []);
+}
+
+const screens: Screens = new Screens(screensGui, strings, {
+	startSolo: () => requestMatch(),
+	confirmSurrender: () => send([OP.surrender, 0, 0, 0], []),
+});
+
+function playing(): boolean {
+	return store !== undefined && store.outcome === OUTCOME_CODE.playing;
+}
+
+const hud: Hud = new Hud(hudGui, strings, {
+	recruit: (unitType, buildingId) => send(recruitArgs(unitType, buildingId), []),
+	cancelRecruit: (slot, buildingId) => send(cancelRecruitArgs(slot, buildingId), []),
+	startPlacement: (kind) => input.startPlacement(kind),
+	demolish: (buildingId) => send([OP.demolish, buildingId, 0, 0], []),
+	surrender: () => {
+		if (playing()) screens.showConfirm(true);
+	},
+});
+
+const minimap = new Minimap(hud.dock, (x, z) => cameraController.focusOn(x, z));
+
+const input: InputController = new InputController(
+	{
+		map,
+		selection,
+		overlays,
+		getStore: () => store,
+		getFog: () => fog,
+		send,
+		isBlocked: () => !playing() || screens.isBlocking(),
+		minimapDragging: () => minimap.isDragging(),
+		onChanged: () => {
+			hudDirty = true;
+		},
+	},
+	hudGui,
+);
+
+screens.showMenu(true);
 
 // --- Сеть ---------------------------------------------------------------------------------
 
-const remotes = waitForRemotes();
 const snapshotRows: number[] = [];
+
+function outcomeName(outcome: number): string {
+	if (outcome === OUTCOME_CODE.victory) return "победа";
+	if (outcome === OUTCOME_CODE.defeat) return "поражение";
+	if (outcome === OUTCOME_CODE.failed) return "ошибка сервера";
+	return "идёт";
+}
 
 remotes.state.OnClientEvent.Connect((...args: unknown[]) => {
 	const kind = args[0];
@@ -105,14 +176,30 @@ remotes.state.OnClientEvent.Connect((...args: unknown[]) => {
 		store = createClientStore(owner);
 		fog = createFogGrid(map, owner);
 		fogTimerSec = 0;
+		hudDirty = true;
+		outcomeShown = false;
+		readySentAtSec = undefined;
 		entities.clear();
 		fogView.reset();
+		minimap.reset();
+		input.reset();
+		screens.showMenu(false);
+		screens.showHelp(false);
+		screens.showConfirm(false);
+		screens.showOutcome(undefined);
+		hud.setVisible(true);
 		const focus = castleFocus(owner);
 		cameraController.focusOn(focus.X, focus.Y);
-		print(`${LOG} матч начат: сторона=${owner}`);
+		print(`${LOG} матч начат: сторона=${owner} язык=${locale}`);
 		return;
 	}
-	if (kind !== "state" || store === undefined) return;
+	if (store === undefined) return;
+	if (kind === "hud") {
+		applyHud(store, args[1] as number, args[2] as number, args[3] as number[], args[4] as number[], args[5] as number[]);
+		hudDirty = true;
+		return;
+	}
+	if (kind !== "state") return;
 	const before = store.outcome;
 	applyState(
 		store,
@@ -124,7 +211,8 @@ remotes.state.OnClientEvent.Connect((...args: unknown[]) => {
 		args[6] as number,
 		args[7] as number,
 	);
-	if (store.outcome !== before) print(`${LOG} исход матча:${outcomeText(store.outcome)}`);
+	hudDirty = true;
+	if (store.outcome !== before) print(`${LOG} исход матча: ${outcomeName(store.outcome)}`);
 });
 
 remotes.snapshot.OnClientEvent.Connect((packet: unknown) => {
@@ -139,48 +227,97 @@ remotes.snapshot.OnClientEvent.Connect((packet: unknown) => {
 	applySnapshotRows(store, seq, snapshotRows, os.clock());
 });
 
-// --- Временный ввод R1: цифры 1–5 заказывают юнита в замке (как в вебе) --------------------
-
-const RECRUIT_KEYS = new Map<Enum.KeyCode, number>([
-	[Enum.KeyCode.One, unitTypeCode("infantry")],
-	[Enum.KeyCode.Two, unitTypeCode("archer")],
-	[Enum.KeyCode.Three, unitTypeCode("cavalry")],
-	[Enum.KeyCode.Four, unitTypeCode("siege")],
-	[Enum.KeyCode.Five, unitTypeCode("builder")],
-]);
-
-UserInputService.InputBegan.Connect((input, processed) => {
-	if (processed || input.UserInputType !== Enum.UserInputType.Keyboard) return;
-	const code = RECRUIT_KEYS.get(input.KeyCode);
-	if (code === undefined) return;
-	remotes.command.FireServer(OP.recruit, code, 0, 0, []);
-});
-
 // --- Кадр ---------------------------------------------------------------------------------
+
+/** Границы видимой земли (стады): по углам экрана, для рамки на миникарте. */
+function viewBounds(): [Vector2, Vector2] {
+	const camera = Workspace.CurrentCamera;
+	let minX = 0;
+	let minZ = 0;
+	let maxX = MAP_STUDS.width;
+	let maxZ = MAP_STUDS.depth;
+	if (camera !== undefined) {
+		const size = camera.ViewportSize;
+		let first = true;
+		for (const corner of [new Vector2(0, 0), new Vector2(size.X, 0), new Vector2(0, size.Y), new Vector2(size.X, size.Y)]) {
+			const ray = camera.ViewportPointToRay(corner.X, corner.Y);
+			if (ray.Direction.Y > -0.001) continue;
+			const point = ray.Origin.add(ray.Direction.mul(-ray.Origin.Y / ray.Direction.Y));
+			if (first) {
+				first = false;
+				minX = point.X;
+				maxX = point.X;
+				minZ = point.Z;
+				maxZ = point.Z;
+			} else {
+				minX = math.min(minX, point.X);
+				maxX = math.max(maxX, point.X);
+				minZ = math.min(minZ, point.Z);
+				maxZ = math.max(maxZ, point.Z);
+			}
+		}
+	}
+	return [new Vector2(minX, minZ), new Vector2(maxX, maxZ)];
+}
+
+let lastViewport = new Vector2(0, 0);
 
 RunService.RenderStepped.Connect((dt) => {
 	cameraController.update(dt);
+
+	const camera = Workspace.CurrentCamera;
+	if (camera !== undefined && camera.ViewportSize !== lastViewport) {
+		lastViewport = camera.ViewportSize;
+		refreshScales();
+		hud.layoutTop();
+	}
+
+	const now = os.clock();
+	if (readySentAtSec !== undefined && now - readySentAtSec > READY_RETRY_SEC) {
+		warn(`${LOG} сервер не ответил на ready за ${READY_RETRY_SEC} с — повтор`);
+		requestMatch();
+	}
+
 	const current = store;
 	const grid = fog;
-	if (current === undefined || grid === undefined) return;
-
 	const [ok, err] = pcall(() => {
-		entities.sync(current, os.clock());
+		input.update();
+		overlays.update(current, selection, now, dt);
+		if (current === undefined || grid === undefined) return;
+
+		entities.sync(current, now);
 		fogTimerSec -= dt;
 		if (fogTimerSec <= 0) {
 			fogTimerSec = FOG_INTERVAL_SEC;
-			dropStaleUnits(current, os.clock());
+			dropStaleUnits(current, now);
 			recomputeFog(buildFogSource(current, map), grid);
 			fogView.apply(grid);
-			updateStatus(current);
+			minimap.updateSlow(current, grid);
+		}
+		const [viewMin, viewMax] = viewBounds();
+		minimap.updateFast(current, now, viewMin, viewMax);
+
+		hudTimerSec -= dt;
+		if (hudDirty || hudTimerSec <= 0) {
+			hudDirty = false;
+			hudTimerSec = HUD_INTERVAL_SEC;
+			hud.update(current, selection, input.mode);
+			if (current.outcome !== OUTCOME_CODE.playing) {
+				// Итог показывается один раз; пока он открыт, статистика дообновляется.
+				if (!outcomeShown) {
+					outcomeShown = true;
+					screens.showOutcome(current);
+				} else if (screens.isOutcomeVisible()) {
+					screens.showOutcome(current);
+				}
+			}
 		}
 	});
 	if (!ok) {
 		// Ошибка может повторяться каждый кадр — в лог идут только первые несколько.
 		renderErrors++;
-		if (renderErrors <= 5) warn(`${LOG} ошибка отрисовки (${renderErrors}): ${tostring(err)}`);
+		if (renderErrors <= 5) warn(`${LOG} ошибка кадра (${renderErrors}): ${tostring(err)}`);
 	}
 });
 
-remotes.command.FireServer(OP.ready, 0, 0, 0, []);
 print(`${LOG} client started`);

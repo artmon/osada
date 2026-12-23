@@ -83,10 +83,17 @@ export class CameraController {
 		let dirX = 0;
 		let dirZ = 0;
 		if (this.windowFocused && UserInputService.GetFocusedTextBox() === undefined) {
-			if (UserInputService.IsKeyDown(Enum.KeyCode.A) || UserInputService.IsKeyDown(Enum.KeyCode.Left)) dirX -= 1;
-			if (UserInputService.IsKeyDown(Enum.KeyCode.D) || UserInputService.IsKeyDown(Enum.KeyCode.Right)) dirX += 1;
-			if (UserInputService.IsKeyDown(Enum.KeyCode.W) || UserInputService.IsKeyDown(Enum.KeyCode.Up)) dirZ -= 1;
-			if (UserInputService.IsKeyDown(Enum.KeyCode.S) || UserInputService.IsKeyDown(Enum.KeyCode.Down)) dirZ += 1;
+			// С зажатым Ctrl/Cmd буквы — сочетания (Ctrl+A — вся армия), а не панорама: иначе
+			// камера уезжала влево при каждом выборе армии (найдено проверкой R2 в Studio).
+			const letters =
+				!UserInputService.IsKeyDown(Enum.KeyCode.LeftControl) &&
+				!UserInputService.IsKeyDown(Enum.KeyCode.RightControl) &&
+				!UserInputService.IsKeyDown(Enum.KeyCode.LeftMeta) &&
+				!UserInputService.IsKeyDown(Enum.KeyCode.RightMeta);
+			if ((letters && UserInputService.IsKeyDown(Enum.KeyCode.A)) || UserInputService.IsKeyDown(Enum.KeyCode.Left)) dirX -= 1;
+			if ((letters && UserInputService.IsKeyDown(Enum.KeyCode.D)) || UserInputService.IsKeyDown(Enum.KeyCode.Right)) dirX += 1;
+			if ((letters && UserInputService.IsKeyDown(Enum.KeyCode.W)) || UserInputService.IsKeyDown(Enum.KeyCode.Up)) dirZ -= 1;
+			if ((letters && UserInputService.IsKeyDown(Enum.KeyCode.S)) || UserInputService.IsKeyDown(Enum.KeyCode.Down)) dirZ += 1;
 
 			if (!this.dragging) {
 				const mouse = UserInputService.GetMouseLocation();

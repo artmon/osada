@@ -39,8 +39,9 @@ export function buildTerrain(parent: Instance): Terrain {
 	const width = MAP_STUDS.width;
 	const depth = MAP_STUDS.depth;
 
-	// Тёмная подложка шире карты и сама трава; верх травы — y = 0.
-	makePart(folder, new Vector3(width + 240, 1, depth + 240), new Vector3(width / 2, -1.2, depth / 2), PALETTE.apron);
+	// Подложка намного шире карты (у края карты за ней не видно неба) и того же цвета, что
+	// неразведанный туман: всё за краем читается как «темнота». Верх травы — y = 0.
+	makePart(folder, new Vector3(2048, 1, 2048), new Vector3(width / 2, -1.2, depth / 2), PALETTE.fog);
 	makePart(folder, new Vector3(width, 1, depth), new Vector3(width / 2, -0.5, depth / 2), PALETTE.grass);
 
 	const river = MAP_LAYOUT.river;
