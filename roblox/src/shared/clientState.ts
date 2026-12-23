@@ -109,6 +109,8 @@ export interface ClientStore {
   pvp: boolean;
   /** Лимит партии, сек; 0 — без лимита. */
   limitSec: number;
+  /** Матч идёт на отдельном сервере: после него игрок возвращается на обычный (спека §7.1). */
+  remote: boolean;
   units: Map<number, ClientUnit>;
   buildings: Map<number, ClientBuilding>;
   /** id → seq сообщения об исчезновении: запоздавший пакет не воскресит юнита. */
@@ -141,11 +143,12 @@ export interface ClientStore {
   stats: ClientStats;
 }
 
-export function createClientStore(owner: PlayerId, pvp = false, limitSec = 0): ClientStore {
+export function createClientStore(owner: PlayerId, pvp = false, limitSec = 0, remote = false): ClientStore {
   return {
     owner,
     pvp,
     limitSec,
+    remote,
     units: new Map<number, ClientUnit>(),
     buildings: new Map<number, ClientBuilding>(),
     goneSeq: new Map<number, number>(),

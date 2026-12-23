@@ -14,6 +14,8 @@ import {
   createPvpMatch,
   createSoloMatch,
   seatOf,
+  setSidePresent,
+  type MatchCore,
 } from '../roblox/src/shared/matchCore';
 import { createClientStore } from '../roblox/src/shared/clientState';
 import { decodeCommand } from '../roblox/src/shared/commands';
@@ -194,6 +196,14 @@ describe('карта честна для обеих сторон', () => {
   });
 });
 
+/** Матч, в который пришли оба игрока: партия идёт (roblox-port.md §7.1). */
+function seatedPvpMatch(): MatchCore {
+  const core = createPvpMatch();
+  setSidePresent(core, 'player', true);
+  setSidePresent(core, 'ai', true);
+  return core;
+}
+
 describe('матч двух людей (ядро сервера)', () => {
   it('два места, свой туман у каждого, ИИ нет, действует лимит', () => {
     const core = createPvpMatch();
@@ -218,7 +228,7 @@ describe('матч двух людей (ядро сервера)', () => {
   });
 
   it('без приказов людей сторона ai ничего не делает: ИИ в PvP не играет', () => {
-    const core = createPvpMatch();
+    const core = seatedPvpMatch();
     for (let i = 0; i < 30 * 20; i++) advanceMatch(core, STEP);
     expect(core.world.units.length).toBe(0);
     expect(core.world.gold.ai).toBe(core.world.gold.player);
@@ -226,7 +236,7 @@ describe('матч двух людей (ядро сервера)', () => {
   });
 
   it('команда места исполняется от его стороны, каждый видит только своё', () => {
-    const core = createPvpMatch();
+    const core = seatedPvpMatch();
     const ai = seatOf(core, 'ai');
     const player = seatOf(core, 'player');
     if (!player || !ai) throw new Error('нет места');
@@ -245,7 +255,7 @@ describe('матч двух людей (ядро сервера)', () => {
   });
 
   it('сдача одной стороны: у неё поражение, у соперника победа; коды исхода', () => {
-    const core = createPvpMatch();
+    const core = seatedPvpMatch();
     const ai = seatOf(core, 'ai');
     if (!ai) throw new Error('нет места');
     const decoded = decodeCommand(core.world, ai.fog, ai.side, OP.surrender, 0, 0, 0, []);

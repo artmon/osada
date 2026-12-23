@@ -9,6 +9,7 @@ import { createFogGrid, recomputeFog, updateFog, type FogGrid } from 'game/fog';
 import { createMap, type GameMap } from 'game/map';
 import type { Command, PlayerId } from 'game/types';
 import { applyCommand, createWorld, updateWorld, type World } from 'game/world';
+import { advancePresence, createPresence, isCancelled, setPresent, type Presence } from './presence';
 import { NET } from './protocol';
 import { createClientView, type ClientView } from './replication';
 
@@ -36,6 +37,8 @@ export interface MatchCore {
   snapshotTimerSec: number;
   /** Сколько времени симуляции сброшено из-за отставания сервера. */
   droppedSec: number;
+  /** Присутствие людей (только PvP): ожидание второго, пауза, бюджет отсутствия. */
+  presence: Presence | undefined;
 }
 
 let sharedMap: GameMap | undefined;
@@ -65,6 +68,7 @@ function createCore(world: World, mode: MatchMode, ai: AiState | undefined, side
     seq: 0,
     snapshotTimerSec: 0,
     droppedSec: 0,
+    presence: undefined,
   };
 }
 
@@ -79,7 +83,24 @@ export function createSoloMatch(): MatchCore {
  */
 export function createPvpMatch(sides: readonly PlayerId[] = ['player', 'ai']): MatchCore {
   const world = createWorld(getMap(), PVP.matchLimitSec);
-  return createCore(world, 'pvp', undefined, sides);
+  const core = createCore(world, 'pvp', undefined, sides);
+  core.presence = createPresence();
+  return core;
+}
+
+/** Отметить, что человек стороны пришёл или вышел (спека §7.2). */
+export function setSidePresent(core: MatchCore, side: PlayerId, present: boolean): void {
+  if (core.presence !== undefined) setPresent(core.presence, side, present);
+}
+
+/** Матч отменён без исхода: соперник не пришёл или оба вышли. */
+export function matchCancelled(core: MatchCore): boolean {
+  return core.presence !== undefined && isCancelled(core.presence);
+}
+
+/** Идёт ли партия: не на паузе, не ждёт второго игрока и не отменена. */
+export function matchRunning(core: MatchCore): boolean {
+  return core.presence === undefined || core.presence.status === 'running';
 }
 
 export function seatOf(core: MatchCore, side: PlayerId): MatchSeat | undefined {
@@ -105,9 +126,19 @@ function stepMatch(core: MatchCore, step: number): void {
 /**
  * Продвинуть матч на `dt` секунд реального времени. Не больше NET.maxStepsPerFrame шагов
  * за вызов; лишнее отставание сбрасывается и копится в droppedSec. Возвращает число шагов.
+ * В PvP сначала продвигается присутствие: пауза, неявка, исчерпанный бюджет отсутствия.
  */
 export function advanceMatch(core: MatchCore, dt: number): number {
   const step = SIMULATION.stepSec;
+  const presence = core.presence;
+  if (presence !== undefined) {
+    const hadForfeit = presence.forfeit !== undefined;
+    // На паузе и в ожидании второго игрока симуляция стоит, время партии не идёт.
+    if (advancePresence(presence, dt) !== 'running') return 0;
+    if (!hadForfeit && presence.forfeit !== undefined) {
+      core.pending.push({ type: 'surrender', player: presence.forfeit });
+    }
+  }
   core.accumulatorSec += dt;
   let steps = 0;
   while (core.accumulatorSec >= step && steps < NET.maxStepsPerFrame) {

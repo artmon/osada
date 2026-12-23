@@ -3,6 +3,7 @@
 
 import { MAP_LAYOUT } from "game/constants";
 import { createFogGrid, recomputeFog, type FogGrid } from "game/fog";
+import { applyExplored } from "../shared/replication";
 import { createMap } from "game/map";
 import type { PlayerId } from "game/types";
 import { MAP_STUDS, VIEW } from "../shared/cameraMath";
@@ -17,9 +18,9 @@ import {
 	type ClientStore,
 } from "../shared/clientState";
 import { cancelRecruitArgs, createSelection, recruitArgs } from "../shared/hudModel";
-import { MODE_CODE, OP, OUTCOME_CODE, ownerOfCode } from "../shared/protocol";
-import { STRINGS, type Locale } from "../shared/strings";
-import { unpackUnitRows, waitForRemotes } from "../shared/wire";
+import { MODE_CODE, NOTICE, OP, OUTCOME_CODE, ownerOfCode } from "../shared/protocol";
+import { STRINGS, type Locale, type Strings } from "../shared/strings";
+import { bufferToBytes, unpackUnitRows, waitForRemotes } from "../shared/wire";
 import { CameraController } from "./camera";
 import { EntityView } from "./entities";
 import { FxView } from "./fx";
@@ -92,6 +93,8 @@ let renderErrors = 0;
 let outcomeShown = false;
 /** Когда отправлен ready, на который ещё нет ответа; undefined — не ждём. */
 let readySentAtSec: number | undefined;
+/** Сервер ещё не ответил на sync: клиент не знает, показывать меню или вести в матч. */
+let syncSentAtSec: number | undefined = 0;
 
 // --- Интерфейс ----------------------------------------------------------------------------
 
@@ -162,7 +165,23 @@ const screens: Screens = new Screens(screensGui, strings, {
 		screens.showSearching(false);
 		screens.showMenu(true);
 	},
+	toMenu: () => {
+		screens.showOutcome(undefined);
+		if (store !== undefined && store.remote) {
+			// Партия шла на сервере матча: меню — на обычном сервере (спека §7.1).
+			screens.showStatus(strings.returning);
+			remotes.command.FireServer(OP.toLobby, 0, 0, 0, []);
+			return;
+		}
+		screens.showMenu(true);
+	},
 	playAgain: () => {
+		if (store !== undefined && store.remote) {
+			screens.showOutcome(undefined);
+			screens.showStatus(strings.returning);
+			remotes.command.FireServer(OP.toLobby, 1, 0, 0, []);
+			return;
+		}
 		if (requestedPvp) {
 			// Соперника снова ищут из меню: экран итога больше не нужен.
 			screens.showOutcome(undefined);
@@ -292,7 +311,16 @@ const touchInput = new TouchController({
 
 const groupSizes: number[] = [];
 
-screens.showMenu(true);
+// Что показывать — меню или идущий матч — скажет сервер в ответ на sync.
+screens.showStatus(strings.connecting);
+
+function noticeText(text: Strings, code: number): string {
+	if (code === NOTICE.noShow) return text.notices.noShow;
+	if (code === NOTICE.matchLost) return text.notices.matchLost;
+	if (code === NOTICE.teleportFailed) return text.notices.teleportFailed;
+	if (code === NOTICE.queueFailed) return text.notices.queueFailed;
+	return "";
+}
 
 // --- Сеть ---------------------------------------------------------------------------------
 
@@ -309,9 +337,51 @@ function outcomeName(outcome: number): string {
 
 remotes.state.OnClientEvent.Connect((...args: unknown[]) => {
 	const kind = args[0];
+	syncSentAtSec = undefined;
+	if (kind === "menu") {
+		const notice = typeIs(args[1], "number") ? args[1] : NOTICE.none;
+		readySentAtSec = undefined;
+		screens.showStatus(undefined);
+		screens.showSearching(false);
+		screens.showPause(undefined);
+		// Меню поверх идущей у клиента партии не показывается: её закроет экран итога.
+		if (!playing()) {
+			screens.showOutcome(undefined);
+			screens.showMenu(true, noticeText(strings, notice));
+		}
+		print(`${LOG} меню: сообщение=${notice}`);
+		return;
+	}
+	if (kind === "transfer" || kind === "waiting") {
+		readySentAtSec = undefined;
+		screens.showMenu(false);
+		screens.showSearching(false);
+		screens.showOutcome(undefined);
+		const text = kind === "waiting" ? strings.waitingOpponent : args[1] === 1 ? strings.returning : strings.transferring;
+		screens.showStatus(text);
+		print(`${LOG} ожидание: ${kind}`);
+		return;
+	}
+	if (kind === "pause") {
+		screens.showPause(typeIs(args[2], "number") ? args[2] : 0);
+		return;
+	}
+	if (kind === "resume") {
+		screens.showPause(undefined);
+		return;
+	}
+	if (kind === "explored") {
+		// Вернувшемуся в партию — память о разведанном (спека §7.2).
+		const packet = args[1];
+		if (fog !== undefined && typeIs(packet, "buffer") && !applyExplored(fog, bufferToBytes(packet))) {
+			warn(`${LOG} сетка разведанного не того размера (${buffer.len(packet)} Б)`);
+		}
+		return;
+	}
 	if (kind === "searching") {
 		// Сервер поставил в ожидание соперника: ready доставлен, повторять его не нужно.
 		readySentAtSec = undefined;
+		screens.showStatus(undefined);
 		screens.showMenu(false);
 		screens.showSearching(true);
 		print(`${LOG} поиск соперника`);
@@ -321,7 +391,8 @@ remotes.state.OnClientEvent.Connect((...args: unknown[]) => {
 		const owner = ownerOfCode(args[1] as number);
 		const pvp = args[2] === MODE_CODE.pvp;
 		const limitSec = typeIs(args[3], "number") ? args[3] : 0;
-		store = createClientStore(owner, pvp, limitSec);
+		const remote = args[4] === 1;
+		store = createClientStore(owner, pvp, limitSec, remote);
 		requestedPvp = pvp;
 		viewFlipped = owner === "ai";
 		cameraController.setFlipped(viewFlipped);
@@ -339,6 +410,8 @@ remotes.state.OnClientEvent.Connect((...args: unknown[]) => {
 		input.reset();
 		screens.showMenu(false);
 		screens.showSearching(false);
+		screens.showStatus(undefined);
+		screens.showPause(undefined);
 		screens.showHelp(false);
 		screens.showConfirm(false);
 		screens.showOutcome(undefined);
@@ -346,7 +419,10 @@ remotes.state.OnClientEvent.Connect((...args: unknown[]) => {
 		hud.setVisible(true);
 		const focus = castleFocus(owner);
 		cameraController.focusOn(focus.X, focus.Y);
-		print(`${LOG} матч начат: режим=${pvp ? "pvp" : "соло"} сторона=${owner} лимит=${limitSec}с язык=${locale}`);
+		print(
+			`${LOG} матч начат: режим=${pvp ? "pvp" : "соло"} сторона=${owner} лимит=${limitSec}с ` +
+				`сервер_матча=${remote ? "да" : "нет"} язык=${locale}`,
+		);
 		return;
 	}
 	if (store === undefined) return;
@@ -384,6 +460,10 @@ remotes.snapshot.OnClientEvent.Connect((packet: unknown) => {
 	applySnapshotRows(store, seq, snapshotRows, nowSec);
 	applyTowerShots(store, seq, snapshotTowers, nowSec);
 });
+
+// Обработчики подключены — просим у сервера текущее состояние (спека §5.1).
+syncSentAtSec = os.clock();
+remotes.command.FireServer(OP.sync, 0, 0, 0, []);
 
 // --- Кадр ---------------------------------------------------------------------------------
 
@@ -433,6 +513,11 @@ RunService.RenderStepped.Connect((dt) => {
 	}
 
 	const now = os.clock();
+	if (syncSentAtSec !== undefined && now - syncSentAtSec > READY_RETRY_SEC) {
+		// Первый sync и его повторы, пока сервер не ответил (спека §5.1).
+		syncSentAtSec = now;
+		remotes.command.FireServer(OP.sync, 0, 0, 0, []);
+	}
 	if (readySentAtSec !== undefined && now - readySentAtSec > READY_RETRY_SEC) {
 		warn(`${LOG} сервер не ответил на ready за ${READY_RETRY_SEC} с — повтор`);
 		requestMatch(requestedPvp);
@@ -485,6 +570,7 @@ RunService.RenderStepped.Connect((dt) => {
 				// Итог показывается один раз; пока он открыт, статистика дообновляется.
 				if (!outcomeShown) {
 					outcomeShown = true;
+					screens.showPause(undefined);
 					if (current.outcome === OUTCOME_CODE.victory) sound.play("victory", now);
 					else if (current.outcome === OUTCOME_CODE.defeat) sound.play("defeat", now);
 					screens.showOutcome(current);

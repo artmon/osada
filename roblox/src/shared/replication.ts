@@ -266,3 +266,37 @@ export function sameHud(a: HudData | undefined, b: HudData): boolean {
     sameNumbers(a.stats, b.stats)
   );
 }
+
+/**
+ * Сетка разведанного для вернувшегося игрока (спека §7.2): 1 бит на клетку, младший бит —
+ * первая клетка байта. 120 × 80 клеток — 1200 байт.
+ */
+export function packExplored(grid: FogGrid): number[] {
+  const cells = len(grid.explored);
+  const bytes: number[] = [];
+  for (let first = 0; first < cells; first += 8) {
+    let value = 0;
+    let weight = 1;
+    for (let bit = 0; bit < 8 && first + bit < cells; bit++) {
+      if (grid.explored[first + bit] === 1) value += weight;
+      weight *= 2;
+    }
+    bytes.push(value);
+  }
+  return bytes;
+}
+
+/** Добавить клиенту разведанные клетки из пакета; `false` — пакет не того размера. */
+export function applyExplored(grid: FogGrid, bytes: readonly number[]): boolean {
+  const cells = len(grid.explored);
+  if (len(bytes) !== floor((cells + 7) / 8)) return false;
+  for (let index = 0; index < len(bytes); index++) {
+    let value = bytes[index];
+    for (let bit = 0; bit < 8 && index * 8 + bit < cells; bit++) {
+      if (value % 2 === 1) grid.explored[index * 8 + bit] = 1;
+      value = floor(value / 2);
+    }
+  }
+  grid.revision++;
+  return true;
+}

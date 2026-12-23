@@ -13,12 +13,21 @@ export interface HelpSection {
   lines: string[];
 }
 
+/** Сообщения в меню: почему игрок вернулся (коды — `NOTICE` в протоколе). */
+export type NoticeKey = 'noShow' | 'matchLost' | 'teleportFailed' | 'queueFailed';
+
 export interface Strings {
   title: string;
   subtitle: string;
   menuSolo: string;
   menuPvp: string;
   searching: string;
+  transferring: string;
+  waitingOpponent: string;
+  returning: string;
+  pauseTitle: string;
+  pauseLeft: string;
+  notices: Record<NoticeKey, string>;
   cancel: string;
   draw: string;
   surrenderQuestionPvp: string;
@@ -76,6 +85,7 @@ const queueSize = PRODUCTION.queueSize;
 const groups = SELECTION.groupCount;
 const mine = BUILDINGS.mine;
 const limitMin = PVP.matchLimitSec / 60;
+const graceSec = PVP.reconnectGraceSec;
 
 const RU: Strings = {
   title: 'ОСАДА',
@@ -83,6 +93,17 @@ const RU: Strings = {
   menuSolo: 'Играть против ИИ',
   menuPvp: 'Найти соперника',
   searching: 'Поиск соперника…',
+  transferring: 'Соперник найден. Переход на сервер матча…',
+  waitingOpponent: 'Ожидание соперника…',
+  returning: 'Возврат в меню…',
+  pauseTitle: 'Соперник отключился',
+  pauseLeft: 'Ждём его возвращения:',
+  notices: {
+    noShow: 'Соперник не подключился — матч отменён.',
+    matchLost: 'Матч прерван: сервер матча недоступен.',
+    teleportFailed: 'Не удалось перейти на сервер матча. Попробуйте ещё раз.',
+    queueFailed: 'Поиск соперника сейчас недоступен. Попробуйте позже.',
+  },
   cancel: 'Отмена',
   draw: 'НИЧЬЯ',
   surrenderQuestionPvp: 'Сдаться? Победа достанется сопернику.',
@@ -217,7 +238,8 @@ const RU: Strings = {
       lines: [
         '«Найти соперника» — партия против другого игрока на той же карте. Правила те же, ИИ не участвует.',
         `Партия длится не дольше ${limitMin} минут: таймер идёт к нулю. Когда время вышло, побеждает тот, у чьего замка больше прочности; при равенстве — ничья.`,
-        'Сдача или выход из игры отдают победу сопернику.',
+        `Если игрок отключился, матч встаёт на паузу и ждёт его: у каждого ${graceSec} секунд отсутствия на матч. Когда они кончились, отсутствующему засчитывается поражение.`,
+        'Сдача отдаёт победу сопернику.',
       ],
     },
   ],
@@ -229,6 +251,17 @@ const EN: Strings = {
   menuSolo: 'Play vs AI',
   menuPvp: 'Find opponent',
   searching: 'Looking for an opponent…',
+  transferring: 'Opponent found. Moving to the match server…',
+  waitingOpponent: 'Waiting for the opponent…',
+  returning: 'Returning to the menu…',
+  pauseTitle: 'Opponent disconnected',
+  pauseLeft: 'Waiting for them to return:',
+  notices: {
+    noShow: 'The opponent did not connect — the match was cancelled.',
+    matchLost: 'The match was interrupted: the match server is unavailable.',
+    teleportFailed: 'Could not move to the match server. Please try again.',
+    queueFailed: 'Matchmaking is unavailable right now. Please try later.',
+  },
   cancel: 'Cancel',
   draw: 'DRAW',
   surrenderQuestionPvp: 'Surrender? Your opponent will win.',
@@ -363,7 +396,8 @@ const EN: Strings = {
       lines: [
         '“Find opponent” starts a match against another player on the same map. Same rules, no AI.',
         `A match lasts at most ${limitMin} minutes: the timer counts down. When time runs out, the castle with more hit points wins; equal castles mean a draw.`,
-        'Surrendering or leaving the game gives the win to your opponent.',
+        `If a player disconnects, the match pauses and waits for them: each player has ${graceSec} seconds of absence per match. When they run out, the absent player loses.`,
+        'Surrendering gives the win to your opponent.',
       ],
     },
   ],

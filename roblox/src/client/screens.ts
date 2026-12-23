@@ -34,6 +34,8 @@ export interface ScreenCallbacks {
 	startSolo: () => void;
 	findOpponent: () => void;
 	cancelSearch: () => void;
+	/** «В меню» с экрана итога. */
+	toMenu: () => void;
 	/** «Ещё раз»: новая партия в том же режиме. */
 	playAgain: () => void;
 	confirmSurrender: () => void;
@@ -43,7 +45,12 @@ export class Screens {
 	private menu: Frame;
 	private soloButton: TextButton;
 	private pvpButton: TextButton;
+	private menuNotice: TextLabel;
 	private searching: Frame;
+	private status: Frame;
+	private statusText: TextLabel;
+	private pause: Frame;
+	private pauseTime: TextLabel;
 	private confirmQuestion: TextLabel;
 	private help: Frame;
 	private helpPanel: Frame;
@@ -59,7 +66,7 @@ export class Screens {
 	) {
 		// --- Меню ------------------------------------------------------------------------------
 		this.menu = makeShade(parent, 0.35);
-		const menuPanel = makePanel(this.menu, new UDim2(0, 420, 0, 368), new UDim2(0.5, 0, 0.5, 0), CENTER);
+		const menuPanel = makePanel(this.menu, new UDim2(0, 420, 0, 424), new UDim2(0.5, 0, 0.5, 0), CENTER);
 		const title = centered(makeLabel(menuPanel, new UDim2(1, 0, 0, 70), new UDim2(0, 0, 0, 18), strings.title, 60, true));
 		title.TextColor3 = THEME.gold;
 		const subtitle = centered(
@@ -73,6 +80,24 @@ export class Screens {
 		this.pvpButton.Activated.Connect(() => this.callbacks.findOpponent());
 		const helpButton = makeButton(menuPanel, new UDim2(1, -80, 0, BUTTON_H), new UDim2(0, 40, 0, 286), strings.menuHelp, 20);
 		helpButton.Activated.Connect(() => this.showHelp(true));
+		// Почему игрок вернулся в меню: матч отменён, телепорт не удался и т. п. (спека §7.1).
+		this.menuNotice = centered(makeLabel(menuPanel, new UDim2(1, -40, 0, 56), new UDim2(0, 20, 0, 352), "", 17));
+		this.menuNotice.TextWrapped = true;
+		this.menuNotice.TextColor3 = THEME.warn;
+
+		// --- Ожидание: подключение, телепорт, соперник ещё не пришёл ----------------------------
+		this.status = makeShade(parent, 0.35);
+		const statusPanel = makePanel(this.status, new UDim2(0, 460, 0, 120), new UDim2(0.5, 0, 0.5, 0), CENTER);
+		this.statusText = centered(makeLabel(statusPanel, new UDim2(1, -40, 1, -20), new UDim2(0, 20, 0, 10), "", 22, true));
+		this.statusText.TextWrapped = true;
+
+		// --- Пауза: соперник отключился (спека §7.2) --------------------------------------------
+		this.pause = makeShade(parent, 0.5);
+		const pausePanel = makePanel(this.pause, new UDim2(0, 460, 0, 170), new UDim2(0.5, 0, 0.5, 0), CENTER);
+		const pauseTitle = centered(makeLabel(pausePanel, new UDim2(1, -40, 0, 44), new UDim2(0, 20, 0, 16), strings.pauseTitle, 26, true));
+		pauseTitle.TextColor3 = THEME.warn;
+		centered(makeLabel(pausePanel, new UDim2(1, -40, 0, 30), new UDim2(0, 20, 0, 66), strings.pauseLeft, 19));
+		this.pauseTime = centered(makeLabel(pausePanel, new UDim2(1, -40, 0, 44), new UDim2(0, 20, 0, 104), "", 34, true));
 
 		// --- Поиск соперника -------------------------------------------------------------------
 		this.searching = makeShade(parent, 0.35);
@@ -132,10 +157,7 @@ export class Screens {
 		const again = makeButton(outcomePanel, new UDim2(0, 160, 0, BUTTON_H), new UDim2(0, 30, 1, -(BUTTON_H + 18)), strings.again, 22);
 		again.Activated.Connect(() => this.callbacks.playAgain());
 		const toMenu = makeButton(outcomePanel, new UDim2(0, 160, 0, BUTTON_H), new UDim2(1, -190, 1, -(BUTTON_H + 18)), strings.toMenu, 22);
-		toMenu.Activated.Connect(() => {
-			this.showOutcome(undefined);
-			this.showMenu(true);
-		});
+		toMenu.Activated.Connect(() => this.callbacks.toMenu());
 
 		// --- Подтверждение сдачи ----------------------------------------------------------------
 		this.confirm = makeShade(parent, 0.5);
@@ -160,9 +182,11 @@ export class Screens {
 		this.helpPanel.Size = new UDim2(0, HELP_W, 0, math.max(200, height));
 	}
 
-	showMenu(visible: boolean): void {
+	/** `notice` — сообщение под кнопками; без него прежнее стирается. */
+	showMenu(visible: boolean, notice = ""): void {
 		setVisible(this.menu, visible);
 		if (visible) {
+			setText(this.menuNotice, notice);
 			setText(this.soloButton, this.strings.menuSolo);
 			setText(this.pvpButton, this.strings.menuPvp);
 		}
@@ -175,6 +199,18 @@ export class Screens {
 
 	showSearching(visible: boolean): void {
 		setVisible(this.searching, visible);
+	}
+
+	/** Экран ожидания с текстом; `undefined` — скрыть. */
+	showStatus(text: string | undefined): void {
+		if (text !== undefined) setText(this.statusText, text);
+		setVisible(this.status, text !== undefined);
+	}
+
+	/** Отсчёт паузы в секундах; `undefined` — паузы нет. */
+	showPause(secondsLeft: number | undefined): void {
+		if (secondsLeft !== undefined) setText(this.pauseTime, formatTime(secondsLeft));
+		setVisible(this.pause, secondsLeft !== undefined);
 	}
 
 	showHelp(visible: boolean): void {
@@ -226,6 +262,8 @@ export class Screens {
 		return (
 			this.menu.Visible ||
 			this.searching.Visible ||
+			this.status.Visible ||
+			this.pause.Visible ||
 			this.help.Visible ||
 			this.outcome.Visible ||
 			this.confirm.Visible

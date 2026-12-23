@@ -102,3 +102,16 @@ export function waitForRemotes(): Remotes {
 		snapshot: folder.WaitForChild(NET.snapshotRemote) as UnreliableRemoteEvent,
 	};
 }
+
+/** Байты (числа 0..255) → buffer для отправки одним значением. */
+export function bytesToBuffer(bytes: readonly number[]): buffer {
+	const buf = buffer.create(bytes.size());
+	for (let i = 0; i < bytes.size(); i++) buffer.writeu8(buf, i, bytes[i]);
+	return buf;
+}
+
+export function bufferToBytes(buf: buffer): number[] {
+	const bytes: number[] = [];
+	for (let i = 0; i < buffer.len(buf); i++) bytes.push(buffer.readu8(buf, i));
+	return bytes;
+}
