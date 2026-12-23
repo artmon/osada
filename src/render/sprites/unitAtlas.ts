@@ -1,5 +1,6 @@
 import { COLORS, SPRITES } from '../../game/constants';
 import type { PlayerId, UnitType } from '../../game/types';
+import { ScaleCache } from './scaleCache';
 import {
   UNIT_SPRITE_BOUNDS,
   drawUnitSprite,
@@ -117,30 +118,17 @@ function buildSheet(scale: number): AtlasSheet {
   return { canvas, scale, rowY };
 }
 
+function buildSheetLogged(scale: number): AtlasSheet {
+  const started = performance.now();
+  const sheet = buildSheet(scale);
+  console.info(
+    `[atlas] юниты ×${scale}: ${sheet.canvas.width}×${sheet.canvas.height} px за ${(performance.now() - started).toFixed(1)} мс`,
+  );
+  return sheet;
+}
+
 export class UnitAtlas {
-  private readonly sheets = new Map<number, AtlasSheet>();
-  /** Ступень, которой рисовали в прошлый раз: при вытеснении её не трогаем. */
-  private lastScale = 0;
-
-  private readonly evictUnused = (_sheet: AtlasSheet, scale: number): void => {
-    if (scale !== this.lastScale) this.sheets.delete(scale);
-  };
-
-  private sheet(scale: number): AtlasSheet {
-    let sheet = this.sheets.get(scale);
-    if (!sheet) {
-      // В кэше не больше SPRITES.atlasCacheSize ступеней: остаётся прошлая и новая.
-      if (this.sheets.size >= SPRITES.atlasCacheSize) this.sheets.forEach(this.evictUnused);
-      const started = performance.now();
-      sheet = buildSheet(scale);
-      this.sheets.set(scale, sheet);
-      console.info(
-        `[atlas] юниты ×${scale}: ${sheet.canvas.width}×${sheet.canvas.height} px за ${(performance.now() - started).toFixed(1)} мс`,
-      );
-    }
-    this.lastScale = scale;
-    return sheet;
-  }
+  private readonly sheets = new ScaleCache<AtlasSheet>(buildSheetLogged);
 
   /**
    * Рисует кадр так, что точка у ног оказывается в (footX, footY) экрана.
@@ -158,7 +146,7 @@ export class UnitAtlas {
     zoom: number,
     mirrored: boolean,
   ): void {
-    const sheet = this.sheet(atlasScale);
+    const sheet = this.sheets.get(atlasScale);
     const bounds = UNIT_SPRITE_BOUNDS[type];
     const scale = sheet.scale;
     const srcW = (bounds.left + bounds.right) * scale;

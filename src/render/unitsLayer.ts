@@ -3,6 +3,7 @@ import { COLORS, RENDER, SPRITES, WORLD } from '../game/constants';
 import { isCellVisible, isUnitVisibleTo, type FogGrid } from '../game/fog';
 import type { Building, Unit } from '../game/types';
 import type { World } from '../game/world';
+import type { DepthOccluders } from './depth';
 import {
   accumulateFacingDx,
   atlasScaleFor,
@@ -57,6 +58,7 @@ export class UnitsLayer {
     selectedIds: ReadonlySet<number>,
     fog: FogGrid,
     pixelRatio: number,
+    occluders: DepthOccluders | null = null,
   ): void {
     const units = world.units;
     const time = world.timeSec;
@@ -135,6 +137,8 @@ export class UnitsLayer {
     // Фигурки: кто ниже на экране — тот поверх.
     for (let k = 0; k < count; k++) {
       const unit = units[this.order[k]];
+      // Постройки, стоящие выше юнита, рисуются раньше него и оказываются позади.
+      if (occluders) occluders.drawUpTo(ctx, unit.y);
       const visual = this.visuals.get(unit.id);
       if (!visual) continue;
       const anim = this.animOf(unit, visual, time);
@@ -155,6 +159,8 @@ export class UnitsLayer {
         visual.facing < 0,
       );
     }
+
+    if (occluders) occluders.flush(ctx);
 
     // HP-бары поверх всех фигурок.
     const barWidth = RENDER.unitHpBarWidthPx;

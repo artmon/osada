@@ -1,5 +1,5 @@
 import { Camera } from '../camera/camera';
-import { CAMERA, SIMULATION, WORLD } from '../game/constants';
+import { CAMERA, MAP_LAYOUT, SIMULATION, WORLD } from '../game/constants';
 import { createFogGrid, recomputeFog, updateFog, type FogGrid } from '../game/fog';
 import { computeHudLayout } from '../game/hud';
 import { createMap, isWalkable } from '../game/map';
@@ -11,7 +11,8 @@ import { Renderer } from '../render/renderer';
 /**
  * Dev-страница `arena.html`: бой 60 × 60 юнитов настоящим рендерером — проверка
  * анимаций и замер fps (спека `.claude/grafika-i-animatsii.md` §5). В сборку игры не входит.
- * Параметры адреса: `?zoom=2` — зум камеры, `?per=60` — юнитов на сторону.
+ * Параметры адреса: `?zoom=2` — зум камеры, `?per=60` — юнитов на сторону,
+ * `?base=1` — камера на базе игрока, `?hurt=1` — постройки игрока повреждены (трещины, дым, огонь).
  */
 
 const ARMY: readonly UnitType[] = [
@@ -35,6 +36,8 @@ const RESTART_DELAY_SEC = 2;
 const params = new URLSearchParams(window.location.search);
 const perSide = Math.max(1, Math.min(200, Number(params.get('per')) || 60));
 const zoomParam = Number(params.get('zoom')) || CAMERA.defaultZoom;
+const focusBase = params.get('base') === '1';
+const hurtBuildings = params.get('hurt') === '1';
 
 function requireCanvas(): { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D } {
   const element = document.getElementById('arena');
@@ -84,10 +87,26 @@ function startBattle(): { world: World; fog: FogGrid } {
   applyCommand(world, { type: 'attackMove', player: 'ai', unitIds: aiIds, col: PLAYER_ORIGIN.col + FORMATION_COLS, row: midRow });
   const fog = createFogGrid(map, 'player');
   recomputeFog(world, fog);
-  camera.centerOn(
-    ((PLAYER_ORIGIN.col + AI_ORIGIN.col + FORMATION_COLS) / 2) * WORLD.tileSize,
-    (midRow + 0.5) * WORLD.tileSize,
-  );
+  if (hurtBuildings) {
+    // Через одну: сильные повреждения (огонь) и средние (трещины и дым).
+    let index = 0;
+    for (const building of world.buildings) {
+      if (building.owner !== 'player') continue;
+      building.hp = building.maxHp * (index++ % 2 === 0 ? 0.2 : 0.4);
+    }
+  }
+  if (focusBase) {
+    const castle = MAP_LAYOUT.bases.player.castle;
+    camera.centerOn(
+      (castle.col + castle.cols / 2) * WORLD.tileSize,
+      (castle.row + castle.rows / 2) * WORLD.tileSize,
+    );
+  } else {
+    camera.centerOn(
+      ((PLAYER_ORIGIN.col + AI_ORIGIN.col + FORMATION_COLS) / 2) * WORLD.tileSize,
+      (midRow + 0.5) * WORLD.tileSize,
+    );
+  }
   console.info(`[arena] бой ${playerIds.length} × ${aiIds.length}, зум ${camera.currentZoom}`);
   return { world, fog };
 }

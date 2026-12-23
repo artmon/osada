@@ -56,13 +56,15 @@ export const RENDER = {
   veinHalfSizePx: 12,
   veinPulseHz: 1.5,
   veinPulseAmplitude: 0.15,
-  buildingInsetPx: 3,
-  buildingBattlements: 4,
   /** Длительность затухания погибшего юнита/постройки, сек (спека §11, этап 10: падение фигурки). */
   deathFadeSec: 0.4,
   buildingHpBarWidthPx: 40,
   buildingHpBarHeightPx: 4,
   buildingHpBarOffsetPx: 6,
+  /** Полоса прогресса стройки: предел ширины (px экрана), доля ширины здания, отступ от низа (px мира). */
+  constructionBarMaxWidthPx: 48,
+  constructionBarWidthRatio: 0.75,
+  constructionBarInsetPx: 4,
   attackLineWidthPx: 1.5,
   attackLineAlpha: 0.75,
   deathFadeAlpha: 0.55,
@@ -75,7 +77,6 @@ export const RENDER = {
   placementInvalidFill: 'rgba(239, 68, 68, 0.3)',
   placementValidStroke: '#22c55e',
   placementInvalidStroke: '#ef4444',
-  constructionScaffoldAlpha: 0.38,
 } as const;
 
 export const COLORS = {
@@ -94,12 +95,6 @@ export const COLORS = {
     high: '#22c55e',
     medium: '#eab308',
     low: '#ef4444',
-  },
-  buildings: {
-    castle: '#3b2f24',
-    towerRoof: '#2a2118',
-    wall: '#8b7355',
-    wallBorder: '#4a3b2c',
   },
   vein: '#eab308',
   veinDark: '#a16207',
@@ -149,6 +144,34 @@ export const SPRITES = {
   /** Кольцо выделения у ног: отношение к полуширине тени и толщина линии, px экрана. */
   selectionRingScale: 1.25,
   selectionRingPx: 2,
+  /** Здания: поля вокруг спрайта в атласе (дизайн-px) и прозрачность призрака размещения. */
+  buildingPadPx: 3,
+  placementGhostAlpha: 0.6,
+  /** Пороги повреждений здания (доля HP): ниже первого — трещины и дым, ниже второго — ещё и огонь. */
+  damageCrackRatio: 0.5,
+  damageFireRatio: 0.25,
+  damageCrackColor: 'rgba(28, 20, 14, 0.8)',
+  damageSmokeColor: 'rgba(70, 66, 62, 0.5)',
+  damageSmokePuffs: 3,
+  damageSmokeCycleSec: 2.4,
+  damageSmokeRisePx: 26,
+  damageSmokeRadiusPx: 5,
+  damageFireOuter: '#f97316',
+  damageFireInner: '#fde047',
+  damageFireHz: 7,
+  /** Размер пламени (внешнее/внутреннее), px мира, и глубина мерцания (доля размера). */
+  damageFireOuterPx: 7,
+  damageFireInnerPx: 4,
+  damageFireFlicker: 0.4,
+  /** Очаги огня: доли ширины/высоты контура клеток. */
+  damageFireSpots: [
+    { x: 0.3, y: 0.42 },
+    { x: 0.68, y: 0.24 },
+  ],
+  /** Боковой снос клубов дыма, px мира. */
+  damageSmokeSwayPx: 3,
+  /** Рамка выделенной своей постройки по контуру её клеток, px экрана. */
+  buildingSelectionPx: 2,
   /** Гибель: угол падения (рад) и облачко пыли. */
   deathFallAngle: 1.45,
   deathDustColor: 'rgba(214, 196, 160, 0.55)',
@@ -181,6 +204,18 @@ export const SPRITES = {
     stoneDark: '#6d6d68',
     rope: '#d8c08a',
     string: '#f4ead0',
+    stoneLight: '#bdb8aa',
+    stoneShade: '#84847e',
+    mortar: '#5f5d57',
+    plaster: '#e3d3ab',
+    door: '#5c3d24',
+    doorDark: '#3d2817',
+    opening: '#241c17',
+    hay: '#e6c85c',
+    dirt: '#6a5338',
+    rock: '#7c7770',
+    rockDark: '#57534e',
+    gold: '#f2c230',
   },
 } as const;
 
