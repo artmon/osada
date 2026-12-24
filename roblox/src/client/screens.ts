@@ -1,9 +1,12 @@
-// Экраны поверх игры (спека §6.5): меню, «Как играть», итог партии, подтверждение сдачи.
+// Экраны поверх игры (спека §6.5): меню, «Как играть», таблица лидеров, итог партии,
+// подтверждение сдачи.
 // Кнопки высотой 56 px раскладки: на телефоне (масштаб не меньше 0,8) это не меньше 44 pt.
 
 import type { ClientStore } from "../shared/clientState";
 import { formatTime } from "../shared/hudModel";
 import { OUTCOME_CODE } from "../shared/protocol";
+import { RATING } from "game/constants";
+import { boardName } from "../shared/ratingText";
 import type { Strings } from "../shared/strings";
 import { makeButton, makeLabel, makePanel, setText, setVisible, THEME } from "./gui";
 
@@ -11,14 +14,26 @@ const CENTER = new Vector2(0.5, 0.5);
 const BUTTON_H = 56;
 const HELP_W = 680;
 const HELP_H = 560;
+const BOARD_W = 520;
+const BOARD_H = 560;
+const BOARD_ROW_H = 30;
+const OUTCOME_H = 310;
+/** Строка рейтинга на экране итога: панель становится выше на столько. */
+const OUTCOME_RATING_H = 40;
 
-function makeShade(parent: Instance, transparency: number): Frame {
-	const shade = new Instance("Frame");
+/**
+ * Затемнение под экраном. Это кнопка без текста, а не Frame: `Active` у Frame закрывает от
+ * щелчков только мир, а кнопки интерфейса под ним продолжают нажиматься — сквозь открытую
+ * таблицу или справку запускалась партия из меню.
+ */
+function makeShade(parent: Instance, transparency: number): GuiObject {
+	const shade = new Instance("TextButton");
+	shade.Text = "";
+	shade.AutoButtonColor = false;
 	shade.Size = new UDim2(1, 0, 1, 0);
 	shade.BackgroundColor3 = Color3.fromRGB(8, 6, 4);
 	shade.BackgroundTransparency = transparency;
 	shade.BorderSizePixel = 0;
-	// Затемнение перехватывает щелчки: мир под открытым экраном не получает приказов.
 	shade.Active = true;
 	shade.Visible = false;
 	shade.Parent = parent;
@@ -36,28 +51,39 @@ export interface ScreenCallbacks {
 	cancelSearch: () => void;
 	/** «В меню» с экрана итога. */
 	toMenu: () => void;
+	/** Открыта таблица лидеров: запросить её у сервера. */
+	openBoard: () => void;
 	/** «Ещё раз»: новая партия в том же режиме. */
 	playAgain: () => void;
 	confirmSurrender: () => void;
 }
 
 export class Screens {
-	private menu: Frame;
+	private menu: GuiObject;
 	private soloButton: TextButton;
 	private pvpButton: TextButton;
 	private menuNotice: TextLabel;
-	private searching: Frame;
-	private status: Frame;
+	private menuProfile: TextLabel;
+	private board: GuiObject;
+	private boardPanel: Frame;
+	private boardList: ScrollingFrame;
+	private boardStatus: TextLabel;
+	private boardOwn: TextLabel;
+	private boardRows: { frame: Frame; rank: TextLabel; name: TextLabel; rating: TextLabel }[] = [];
+	private outcomePanel: Frame;
+	private outcomeRating: TextLabel;
+	private searching: GuiObject;
+	private status: GuiObject;
 	private statusText: TextLabel;
-	private pause: Frame;
+	private pause: GuiObject;
 	private pauseTime: TextLabel;
 	private confirmQuestion: TextLabel;
-	private help: Frame;
+	private help: GuiObject;
 	private helpPanel: Frame;
-	private outcome: Frame;
+	private outcome: GuiObject;
 	private outcomeTitle: TextLabel;
 	private outcomeValues: TextLabel[] = [];
-	private confirm: Frame;
+	private confirm: GuiObject;
 
 	constructor(
 		parent: Instance,
@@ -66,22 +92,31 @@ export class Screens {
 	) {
 		// --- Меню ------------------------------------------------------------------------------
 		this.menu = makeShade(parent, 0.35);
-		const menuPanel = makePanel(this.menu, new UDim2(0, 420, 0, 424), new UDim2(0.5, 0, 0.5, 0), CENTER);
-		const title = centered(makeLabel(menuPanel, new UDim2(1, 0, 0, 70), new UDim2(0, 0, 0, 18), strings.title, 60, true));
+		// Высота 468 px раскладки: на телефоне в альбомной ориентации меню помещается целиком.
+		const menuPanel = makePanel(this.menu, new UDim2(0, 420, 0, 468), new UDim2(0.5, 0, 0.5, 0), CENTER);
+		const title = centered(makeLabel(menuPanel, new UDim2(1, 0, 0, 64), new UDim2(0, 0, 0, 12), strings.title, 60, true));
 		title.TextColor3 = THEME.gold;
 		const subtitle = centered(
-			makeLabel(menuPanel, new UDim2(1, -40, 0, 44), new UDim2(0, 20, 0, 90), strings.subtitle, 18),
+			makeLabel(menuPanel, new UDim2(1, -40, 0, 40), new UDim2(0, 20, 0, 78), strings.subtitle, 18),
 		);
 		subtitle.TextWrapped = true;
 		subtitle.TextColor3 = THEME.textDim;
-		this.soloButton = makeButton(menuPanel, new UDim2(1, -80, 0, BUTTON_H), new UDim2(0, 40, 0, 150), strings.menuSolo, 24);
+		// Рейтинг и счётчики игрока (спека §7.3); пусто, пока профиль не пришёл.
+		this.menuProfile = centered(makeLabel(menuPanel, new UDim2(1, -20, 0, 24), new UDim2(0, 10, 0, 122), "", 18, true));
+		this.menuProfile.TextColor3 = THEME.gold;
+		this.soloButton = makeButton(menuPanel, new UDim2(1, -80, 0, BUTTON_H), new UDim2(0, 40, 0, 154), strings.menuSolo, 24);
 		this.soloButton.Activated.Connect(() => this.callbacks.startSolo());
 		this.pvpButton = makeButton(menuPanel, new UDim2(1, -80, 0, BUTTON_H), new UDim2(0, 40, 0, 218), strings.menuPvp, 24);
 		this.pvpButton.Activated.Connect(() => this.callbacks.findOpponent());
-		const helpButton = makeButton(menuPanel, new UDim2(1, -80, 0, BUTTON_H), new UDim2(0, 40, 0, 286), strings.menuHelp, 20);
+		const boardButton = makeButton(menuPanel, new UDim2(1, -80, 0, BUTTON_H), new UDim2(0, 40, 0, 282), strings.menuBoard, 20);
+		boardButton.Activated.Connect(() => {
+			this.showBoard(true);
+			this.callbacks.openBoard();
+		});
+		const helpButton = makeButton(menuPanel, new UDim2(1, -80, 0, BUTTON_H), new UDim2(0, 40, 0, 346), strings.menuHelp, 20);
 		helpButton.Activated.Connect(() => this.showHelp(true));
 		// Почему игрок вернулся в меню: матч отменён, телепорт не удался и т. п. (спека §7.1).
-		this.menuNotice = centered(makeLabel(menuPanel, new UDim2(1, -40, 0, 56), new UDim2(0, 20, 0, 352), "", 17));
+		this.menuNotice = centered(makeLabel(menuPanel, new UDim2(1, -40, 0, 52), new UDim2(0, 20, 0, 408), "", 17));
 		this.menuNotice.TextWrapped = true;
 		this.menuNotice.TextColor3 = THEME.warn;
 
@@ -141,9 +176,35 @@ export class Screens {
 		const closeHelp = makeButton(helpPanel, new UDim2(0, 160, 0, BUTTON_H), new UDim2(0.5, -80, 1, -(BUTTON_H + 10)), strings.close, 20);
 		closeHelp.Activated.Connect(() => this.showHelp(false));
 
+		// --- Таблица лидеров (спека §7.3) -------------------------------------------------------
+		this.board = makeShade(parent, 0.45);
+		const boardPanel = makePanel(this.board, new UDim2(0, BOARD_W, 0, BOARD_H), new UDim2(0.5, 0, 0.5, 0), CENTER);
+		this.boardPanel = boardPanel;
+		centered(makeLabel(boardPanel, new UDim2(1, 0, 0, 40), new UDim2(0, 0, 0, 8), strings.menuBoard, 26, true));
+		const boardList = new Instance("ScrollingFrame");
+		boardList.Size = new UDim2(1, -32, 1, -(52 + 36 + BUTTON_H + 20));
+		boardList.Position = new UDim2(0, 16, 0, 52);
+		boardList.BackgroundTransparency = 1;
+		boardList.BorderSizePixel = 0;
+		boardList.ScrollBarThickness = 6;
+		boardList.ScrollBarImageColor3 = THEME.panelEdge;
+		boardList.CanvasSize = new UDim2(0, 0, 0, 0);
+		boardList.Parent = boardPanel;
+		this.boardList = boardList;
+		this.boardStatus = centered(makeLabel(boardPanel, new UDim2(1, -60, 0, 80), new UDim2(0, 30, 0, 90), "", 19));
+		this.boardStatus.TextWrapped = true;
+		this.boardStatus.TextColor3 = THEME.textDim;
+		this.boardOwn = centered(
+			makeLabel(boardPanel, new UDim2(1, -32, 0, 30), new UDim2(0, 16, 1, -(BUTTON_H + 20 + 32)), "", 19, true),
+		);
+		this.boardOwn.TextColor3 = THEME.gold;
+		const closeBoard = makeButton(boardPanel, new UDim2(0, 160, 0, BUTTON_H), new UDim2(0.5, -80, 1, -(BUTTON_H + 10)), strings.close, 20);
+		closeBoard.Activated.Connect(() => this.showBoard(false));
+
 		// --- Итог партии -----------------------------------------------------------------------
 		this.outcome = makeShade(parent, 0.5);
-		const outcomePanel = makePanel(this.outcome, new UDim2(0, 400, 0, 310), new UDim2(0.5, 0, 0.5, 0), CENTER);
+		const outcomePanel = makePanel(this.outcome, new UDim2(0, 400, 0, OUTCOME_H), new UDim2(0.5, 0, 0.5, 0), CENTER);
+		this.outcomePanel = outcomePanel;
 		this.outcomeTitle = centered(
 			makeLabel(outcomePanel, new UDim2(1, 0, 0, 60), new UDim2(0, 0, 0, 14), "", 44, true),
 		);
@@ -154,6 +215,13 @@ export class Screens {
 			value.TextXAlignment = Enum.TextXAlignment.Right;
 			this.outcomeValues.push(value);
 		}
+		// Изменение рейтинга после матча из очереди (спека §7.3); у остальных партий строки нет.
+		this.outcomeRating = centered(
+			makeLabel(outcomePanel, new UDim2(1, -40, 0, OUTCOME_RATING_H), new UDim2(0, 20, 0, 86 + rows.size() * 32), "", 19, true),
+		);
+		this.outcomeRating.TextWrapped = true;
+		this.outcomeRating.TextColor3 = THEME.gold;
+		this.outcomeRating.Visible = false;
 		const again = makeButton(outcomePanel, new UDim2(0, 160, 0, BUTTON_H), new UDim2(0, 30, 1, -(BUTTON_H + 18)), strings.again, 22);
 		again.Activated.Connect(() => this.callbacks.playAgain());
 		const toMenu = makeButton(outcomePanel, new UDim2(0, 160, 0, BUTTON_H), new UDim2(1, -190, 1, -(BUTTON_H + 18)), strings.toMenu, 22);
@@ -176,10 +244,82 @@ export class Screens {
 		no.Activated.Connect(() => this.showConfirm(false));
 	}
 
-	/** Справка не выше окна: на телефоне панель ужимается, текст прокручивается. */
+	/** Справка и таблица не выше окна: на телефоне панели ужимаются, текст прокручивается. */
 	layout(viewportHeight: number, scale: number): void {
-		const height = math.min(HELP_H, math.floor(viewportHeight / scale) - 24);
-		this.helpPanel.Size = new UDim2(0, HELP_W, 0, math.max(200, height));
+		const room = math.floor(viewportHeight / scale) - 24;
+		this.helpPanel.Size = new UDim2(0, HELP_W, 0, math.max(200, math.min(HELP_H, room)));
+		this.boardPanel.Size = new UDim2(0, BOARD_W, 0, math.max(240, math.min(BOARD_H, room)));
+	}
+
+	/** Строка рейтинга и счётчиков под заголовком меню. */
+	setProfile(text: string): void {
+		setText(this.menuProfile, text);
+	}
+
+	/** Открыть или закрыть таблицу; содержимое остаётся прежним, пока не придёт новое. */
+	showBoard(visible: boolean): void {
+		setVisible(this.board, visible);
+	}
+
+	/** Таблица запрошена у сервера: «Загрузка…» до ответа. */
+	setBoardLoading(): void {
+		this.fillBoard([], [], 0);
+		setText(this.boardStatus, this.strings.boardLoading);
+		setText(this.boardOwn, "");
+	}
+
+	/** Таблица пришла: `rank` — место игрока (0 — не в таблице), `own` — строка о нём. */
+	setBoard(names: readonly string[], ratings: readonly number[], rank: number, own: string): void {
+		this.fillBoard(names, ratings, rank);
+		setText(this.boardStatus, names.size() === 0 ? this.strings.boardEmpty : "");
+		setText(this.boardOwn, own);
+	}
+
+	setBoardFailed(): void {
+		this.fillBoard([], [], 0);
+		setText(this.boardStatus, this.strings.boardFailed);
+		setText(this.boardOwn, "");
+	}
+
+	/** Строки таблицы создаются один раз и переиспользуются. */
+	private fillBoard(names: readonly string[], ratings: readonly number[], rank: number): void {
+		const count = math.min(names.size(), ratings.size(), RATING.boardSize);
+		for (let i = this.boardRows.size(); i < count; i++) {
+			const frame = new Instance("Frame");
+			frame.Size = new UDim2(1, -10, 0, BOARD_ROW_H);
+			frame.Position = new UDim2(0, 0, 0, i * BOARD_ROW_H);
+			frame.BackgroundColor3 = THEME.button;
+			frame.BorderSizePixel = 0;
+			frame.Parent = this.boardList;
+			const place = makeLabel(frame, new UDim2(0, 44, 1, 0), new UDim2(0, 8, 0, 0), `${i + 1}`, 19, true);
+			place.TextColor3 = THEME.textDim;
+			const name = makeLabel(frame, new UDim2(1, -150, 1, 0), new UDim2(0, 56, 0, 0), "", 19);
+			name.TextTruncate = Enum.TextTruncate.AtEnd;
+			const rating = makeLabel(frame, new UDim2(0, 80, 1, 0), new UDim2(1, -88, 0, 0), "", 19, true);
+			rating.TextXAlignment = Enum.TextXAlignment.Right;
+			this.boardRows.push({ frame, rank: place, name, rating });
+		}
+		for (let i = 0; i < this.boardRows.size(); i++) {
+			const row = this.boardRows[i];
+			const shown = i < count;
+			setVisible(row.frame, shown);
+			if (!shown) continue;
+			setText(row.name, boardName(this.strings, names[i]));
+			setText(row.rating, `${ratings[i]}`);
+			// Своя строка подсвечена; остальные — «зеброй».
+			const own = i + 1 === rank;
+			row.frame.BackgroundTransparency = own ? 0 : i % 2 === 0 ? 0.6 : 1;
+			row.name.TextColor3 = own ? THEME.gold : THEME.text;
+			row.rating.TextColor3 = own ? THEME.gold : THEME.text;
+		}
+		this.boardList.CanvasSize = new UDim2(0, 0, 0, count * BOARD_ROW_H);
+	}
+
+	/** Строка рейтинга на экране итога; `undefined` — убрать её. */
+	setOutcomeRating(text: string | undefined): void {
+		if (text !== undefined) setText(this.outcomeRating, text);
+		setVisible(this.outcomeRating, text !== undefined);
+		this.outcomePanel.Size = new UDim2(0, 400, 0, OUTCOME_H + (text !== undefined ? OUTCOME_RATING_H : 0));
 	}
 
 	/** `notice` — сообщение под кнопками; без него прежнее стирается. */
@@ -265,6 +405,7 @@ export class Screens {
 			this.status.Visible ||
 			this.pause.Visible ||
 			this.help.Visible ||
+			this.board.Visible ||
 			this.outcome.Visible ||
 			this.confirm.Visible
 		);

@@ -19,6 +19,8 @@ import {
 } from "../shared/clientState";
 import { cancelRecruitArgs, createSelection, recruitArgs } from "../shared/hudModel";
 import { MODE_CODE, NOTICE, OP, OUTCOME_CODE, ownerOfCode } from "../shared/protocol";
+import { RATING_IO } from "../shared/rating";
+import { ownBoardLine, profileLine, ratingLine } from "../shared/ratingText";
 import { STRINGS, type Locale, type Strings } from "../shared/strings";
 import { bufferToBytes, unpackUnitRows, waitForRemotes } from "../shared/wire";
 import { CameraController } from "./camera";
@@ -91,6 +93,8 @@ let hudDirty = true;
 let snapshotErrors = 0;
 let renderErrors = 0;
 let outcomeShown = false;
+/** Когда последний раз просили таблицу лидеров: сервер отвечает не чаще раза в 2 с. */
+let boardRequestedAtSec: number | undefined;
 /** Когда отправлен ready, на который ещё нет ответа; undefined — не ждём. */
 let readySentAtSec: number | undefined;
 /** Сервер ещё не ответил на sync: клиент не знает, показывать меню или вести в матч. */
@@ -164,6 +168,16 @@ const screens: Screens = new Screens(screensGui, strings, {
 		remotes.command.FireServer(OP.cancelSearch, 0, 0, 0, []);
 		screens.showSearching(false);
 		screens.showMenu(true);
+	},
+	openBoard: () => {
+		const now = os.clock();
+		// Повторное открытие сразу после запроса: ответ уже показан или вот-вот придёт.
+		if (boardRequestedAtSec !== undefined && now - boardRequestedAtSec < RATING_IO.boardRequestCooldownSec + 0.5) {
+			return;
+		}
+		boardRequestedAtSec = now;
+		screens.setBoardLoading();
+		remotes.command.FireServer(OP.board, 0, 0, 0, []);
 	},
 	toMenu: () => {
 		screens.showOutcome(undefined);
@@ -352,9 +366,46 @@ remotes.state.OnClientEvent.Connect((...args: unknown[]) => {
 		print(`${LOG} меню: сообщение=${notice}`);
 		return;
 	}
+	if (kind === "profile") {
+		// Рейтинг и счётчики игрока — строка в меню (спека §7.3).
+		const value = (index: number) => (typeIs(args[index], "number") ? (args[index] as number) : 0);
+		screens.setProfile(
+			profileLine(strings, {
+				rating: value(1),
+				pvpWins: value(2),
+				pvpLosses: value(3),
+				pvpDraws: value(4),
+				soloWins: value(5),
+				soloLosses: value(6),
+			}),
+		);
+		return;
+	}
+	if (kind === "rating") {
+		// Итог записи рейтинга после матча из очереди — строка на экране итога.
+		const code = typeIs(args[1], "number") ? args[1] : -1;
+		const delta = typeIs(args[2], "number") ? args[2] : 0;
+		const rating = typeIs(args[3], "number") ? args[3] : 0;
+		screens.setOutcomeRating(ratingLine(strings, code, delta, rating));
+		print(`${LOG} рейтинг: код=${code} изменение=${delta} стало=${rating}`);
+		return;
+	}
+	if (kind === "board") {
+		const names = args[2];
+		const ratings = args[3];
+		if (args[1] !== 1 || !typeIs(names, "table") || !typeIs(ratings, "table")) {
+			screens.setBoardFailed();
+			return;
+		}
+		const rank = typeIs(args[4], "number") ? args[4] : 0;
+		const rating = typeIs(args[5], "number") ? args[5] : -1;
+		screens.setBoard(names as string[], ratings as number[], rank, ownBoardLine(strings, rank, rating));
+		return;
+	}
 	if (kind === "transfer" || kind === "waiting") {
 		readySentAtSec = undefined;
 		screens.showMenu(false);
+		screens.showBoard(false);
 		screens.showSearching(false);
 		screens.showOutcome(undefined);
 		const text = kind === "waiting" ? strings.waitingOpponent : args[1] === 1 ? strings.returning : strings.transferring;
@@ -383,6 +434,7 @@ remotes.state.OnClientEvent.Connect((...args: unknown[]) => {
 		readySentAtSec = undefined;
 		screens.showStatus(undefined);
 		screens.showMenu(false);
+		screens.showBoard(false);
 		screens.showSearching(true);
 		print(`${LOG} поиск соперника`);
 		return;
@@ -402,6 +454,7 @@ remotes.state.OnClientEvent.Connect((...args: unknown[]) => {
 		hudDirty = true;
 		outcomeShown = false;
 		readySentAtSec = undefined;
+		screens.setOutcomeRating(undefined);
 		entities.clear();
 		fx.clear();
 		matchStartedAtSec = os.clock();
@@ -413,6 +466,7 @@ remotes.state.OnClientEvent.Connect((...args: unknown[]) => {
 		screens.showStatus(undefined);
 		screens.showPause(undefined);
 		screens.showHelp(false);
+		screens.showBoard(false);
 		screens.showConfirm(false);
 		screens.showOutcome(undefined);
 		hudVisible = true;

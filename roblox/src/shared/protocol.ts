@@ -61,6 +61,8 @@ export const OP = {
   sync: 12,
   /** С сервера матча на обычный сервер; a = 1 — сразу искать нового соперника. */
   toLobby: 13,
+  /** Прислать таблицу лидеров. */
+  board: 14,
 } as const;
 
 export const OUTCOME_CODE = {

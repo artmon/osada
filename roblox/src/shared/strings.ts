@@ -28,6 +28,19 @@ export interface Strings {
   pauseTitle: string;
   pauseLeft: string;
   notices: Record<NoticeKey, string>;
+  menuBoard: string;
+  /** Слова для строки профиля и экрана итога: числа подставляет `shared/ratingText.ts`. */
+  rating: string;
+  pvpRecord: string;
+  soloRecord: string;
+  ratingPairLimit: string;
+  ratingPending: string;
+  boardLoading: string;
+  boardEmpty: string;
+  boardFailed: string;
+  boardYou: string;
+  boardUnranked: string;
+  boardPlayer: string;
   cancel: string;
   draw: string;
   surrenderQuestionPvp: string;
@@ -104,6 +117,18 @@ const RU: Strings = {
     teleportFailed: 'Не удалось перейти на сервер матча. Попробуйте ещё раз.',
     queueFailed: 'Поиск соперника сейчас недоступен. Попробуйте позже.',
   },
+  menuBoard: 'Таблица лидеров',
+  rating: 'Рейтинг',
+  pvpRecord: 'PvP',
+  soloRecord: 'Соло',
+  ratingPairLimit: 'без изменений: лимит матчей с этим соперником за сутки',
+  ratingPending: 'Рейтинг обновится позже',
+  boardLoading: 'Загрузка…',
+  boardEmpty: 'Пока никого. Сыграйте матч с соперником — и будете первым.',
+  boardFailed: 'Таблица сейчас недоступна. Попробуйте позже.',
+  boardYou: 'Вы',
+  boardUnranked: 'вне таблицы',
+  boardPlayer: 'Игрок',
   cancel: 'Отмена',
   draw: 'НИЧЬЯ',
   surrenderQuestionPvp: 'Сдаться? Победа достанется сопернику.',
@@ -262,6 +287,18 @@ const EN: Strings = {
     teleportFailed: 'Could not move to the match server. Please try again.',
     queueFailed: 'Matchmaking is unavailable right now. Please try later.',
   },
+  menuBoard: 'Leaderboard',
+  rating: 'Rating',
+  pvpRecord: 'PvP',
+  soloRecord: 'Solo',
+  ratingPairLimit: 'unchanged: daily match limit with this opponent',
+  ratingPending: 'Rating will update later',
+  boardLoading: 'Loading…',
+  boardEmpty: 'Nobody here yet. Play a match against an opponent to be the first.',
+  boardFailed: 'The leaderboard is unavailable right now. Please try later.',
+  boardYou: 'You',
+  boardUnranked: 'unranked',
+  boardPlayer: 'Player',
   cancel: 'Cancel',
   draw: 'DRAW',
   surrenderQuestionPvp: 'Surrender? Your opponent will win.',

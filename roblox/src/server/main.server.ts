@@ -1,6 +1,6 @@
 // Сервер «Осады»: соло-матч на каждого игрока, подбор соперника и PvP-матч, тик симуляции,
-// приём команд, репликация с фильтром тумана, пауза и возврат в матч, замеры
-// (спека .claude/roblox-port.md §5, §7, §8).
+// приём команд, репликация с фильтром тумана, пауза и возврат в матч, рейтинг и таблица
+// лидеров, замеры (спека .claude/roblox-port.md §5, §7, §8).
 
 import { allowCommand, createRateLimiter, decodeCommand, type RateLimiter } from "../shared/commands";
 import { RATING } from "game/constants";
@@ -39,7 +39,21 @@ import {
 	sameHud,
 	type HudData,
 } from "../shared/replication";
+import {
+	applyPvp,
+	applySolo,
+	copyProfile,
+	rankOf,
+	RATING_CODE,
+	RATING_IO,
+	scoreOf,
+	settlePvp,
+	type BoardRow,
+	type Profile,
+	type PvpChange,
+} from "../shared/rating";
 import { bytesToBuffer, createRemotes, packUnitRows } from "../shared/wire";
+import { createNameCache, createProfileStore, type ProfileStore } from "./profiles";
 import { createMatchStore, type MatchStore } from "./store";
 import { joinTeleportData, onTeleportFailed, teleportToLobby, teleportToMatch, type OsadaTeleportData } from "./teleport";
 
@@ -115,11 +129,42 @@ interface Session {
 	/** Запись очереди, пока игрок ищет соперника. */
 	entry: QueueEntry | undefined;
 	entryPutAtSec: number;
+	/**
+	 * Запись уже положена в очередь. До этого (читается профиль, стирается старая запись
+	 * матча) опрос очереди сессию не трогает: иначе он сам положил бы запись со стартовым
+	 * рейтингом.
+	 */
+	entryQueued: boolean;
 	/** Идущий телепорт: куда, с чем и какая это попытка — чтобы повторить после срыва. */
 	transferRecord: ActiveRecord | undefined;
 	transferNotice: number;
 	transferRequeue: boolean;
 	transferAttempt: number;
+	/** Профиль игрока; `undefined` — ещё не прочитан или не прочитался (спека §7.3). */
+	profile: Profile | undefined;
+	/** Чтение профиля закончено (удачно или нет): до этого рейтинг игрока неизвестен. */
+	profileLoaded: boolean;
+}
+
+/** Исход матча, который нужно записать в профили (спека §7.3). */
+interface ResultJob {
+	/** Номер матча на этом сервере — для лога. */
+	matchNo: number;
+	/** Соло: чей исход и победа ли это. */
+	solo: { userId: number; won: boolean } | undefined;
+	/** PvP: id матча, игроки (сторона player первой) и очки первого. */
+	pvp: { matchId: string; ids: [number, number]; scoreA: number; atSec: number } | undefined;
+	/** Изменения обоим: считаются один раз, повторы пишут те же числа. */
+	changes: [PvpChange, PvpChange] | undefined;
+	profileDone: [boolean, boolean];
+	boardDone: [boolean, boolean];
+	tries: number;
+}
+
+interface BoardCache {
+	rows: BoardRow[];
+	names: Map<number, string>;
+	atSec: number;
 }
 
 // Аватара нет: игрок управляет армией через камеру (спека §6.1).
@@ -137,12 +182,24 @@ let nextMatchId = 1;
 const limiters = new Map<number, RateLimiter>();
 const lastReadySec = new Map<number, number>();
 const lastSyncSec = new Map<number, number>();
+const lastBoardSec = new Map<number, number>();
 /**
  * Зарезервированный сервер матча (в Studio id сервера пуст — там роль сервера определяется по
  * данным телепорта игрока).
  */
 const reservedServer = game.PrivateServerId !== "" && game.PrivateServerOwnerId === 0;
 let store: MatchStore | undefined;
+let profileStore: ProfileStore | undefined;
+/** Исходы, не записанные с первого раза: повторяются по таймеру и при закрытии сервера. */
+const pendingJobs: ResultJob[] = [];
+/** Сколько записей исходов идёт прямо сейчас: закрытие сервера их дожидается. */
+let jobsRunning = 0;
+let boardCache: BoardCache | undefined;
+let boardRefreshing = false;
+/** Когда чтение таблицы не удалось: какое-то время хранилище не дёргается заново. */
+let boardFailedAtSec: number | undefined;
+const BOARD_FAIL_PAUSE_SEC = 10;
+const namesOf = createNameCache();
 /** Опросить очередь, не дожидаясь периода: кто-то только что встал в неё. */
 let pollRequested = false;
 
@@ -161,6 +218,12 @@ const metrics = {
 function getStore(): MatchStore {
 	while (store === undefined) task.wait(0.1);
 	return store;
+}
+
+/** Хранилище профилей создаётся вслед за хранилищем подбора; до этого вызов ждёт. */
+function getProfiles(): ProfileStore {
+	while (profileStore === undefined) task.wait(0.1);
+	return profileStore;
 }
 
 function userIds(match: ServerMatch): string {
@@ -608,14 +671,23 @@ function findOpponent(session: Session): void {
 		startDebugPvp(session, side);
 		return;
 	}
+	// Рейтинг впишется перед записью в очередь, когда профиль будет прочитан.
 	const entry: QueueEntry = { userId: player.UserId, rating: RATING.start, joinedAtSec: os.time(), claim: undefined };
 	session.state = "searching";
 	session.entry = entry;
+	session.entryQueued = false;
 	session.entryPutAtSec = os.time();
-	print(`${LOG} поиск соперника: userId=${player.UserId} рейтинг=${entry.rating}`);
 	remotes.state.FireClient(player, "searching");
 	task.spawn(() => {
 		const current = getStore();
+		// Профиль ещё читается (вход, «Ещё раз» с сервера матча): в очередь с чужим рейтингом
+		// нельзя. Чтение ограничено попытками, так что ожидание конечно.
+		while (!session.profileLoaded && alive(session) && session.entry === entry) task.wait(0.1);
+		if (session.entry !== entry) return;
+		const profile = session.profile;
+		if (profile !== undefined) entry.rating = profile.rating;
+		else warn(`${LOG} поиск соперника: профиль не прочитан, стартовый рейтинг: userId=${entry.userId}`);
+		print(`${LOG} поиск соперника: userId=${entry.userId} рейтинг=${entry.rating}`);
 		// Прежняя запись матча (сорванный телепорт, брошенный матч) мешала бы новому подбору.
 		current.removeActive(entry.userId);
 		if (session.entry !== entry) return;
@@ -623,6 +695,8 @@ function findOpponent(session: Session): void {
 			failSearch(session, "очередь недоступна");
 			return;
 		}
+		// Пока запись писалась, поиск могли отменить или начать заново.
+		if (session.entry === entry) session.entryQueued = true;
 		putDebugGhost(current, entry);
 		pollRequested = true;
 	});
@@ -704,7 +778,7 @@ function tryClaim(session: Session, searching: QueueEntry, own: QueueEntry, oppo
 function pollQueue(): void {
 	const searchers: Session[] = [];
 	for (const [, session] of sessions) {
-		if (session.state === "searching" && session.entry !== undefined) searchers.push(session);
+		if (session.state === "searching" && session.entry !== undefined && session.entryQueued) searchers.push(session);
 	}
 	if (searchers.size() === 0) return;
 	const current = getStore();
@@ -804,6 +878,7 @@ remotes.command.OnServerEvent.Connect((player, op, a, b, c, ids) => {
 			// Клиент запустился: с этого момента ему можно слать состояние (спека §5.1).
 			session.synced = true;
 			pushSession(session);
+			pushProfile(session);
 			return;
 		}
 		if (!session.resolved || session.state === "loading" || session.state === "transfer") {
@@ -829,6 +904,15 @@ remotes.command.OnServerEvent.Connect((player, op, a, b, c, ids) => {
 	}
 	if (op === OP.cancelSearch) {
 		cancelSearch(session);
+		return;
+	}
+	if (op === OP.board) {
+		// Чтение таблицы — запрос к хранилищу: один игрок просит её не чаще раза в 2 с.
+		const now = os.clock();
+		const last = lastBoardSec.get(player.UserId);
+		if (last !== undefined && now - last < RATING_IO.boardRequestCooldownSec) return;
+		lastBoardSec.set(player.UserId, now);
+		task.spawn(() => sendBoard(session));
 		return;
 	}
 	const match = matchOfUser.get(player.UserId);
@@ -924,6 +1008,272 @@ function replicate(match: ServerMatch, seat: ServerSeat): void {
 	);
 }
 
+// --- Рейтинг и профиль (спека §7.3) ----------------------------------------------------------
+
+/** Отправить клиенту его рейтинг и счётчики: строка в меню. */
+function pushProfile(session: Session): void {
+	const profile = session.profile;
+	if (profile === undefined || !session.synced || !alive(session)) return;
+	remotes.state.FireClient(
+		session.player,
+		"profile",
+		profile.rating,
+		profile.pvpWins,
+		profile.pvpLosses,
+		profile.pvpDraws,
+		profile.soloWins,
+		profile.soloLosses,
+	);
+}
+
+/** Прочитать профиль вошедшего игрока. Ждёт хранилище. */
+function loadProfile(session: Session): void {
+	const userId = session.player.UserId;
+	const result = getProfiles().load(userId);
+	session.profileLoaded = true;
+	if (!alive(session)) return;
+	if (!result.ok || result.value === undefined) {
+		warn(`${LOG} профиль не прочитан: userId=${userId} — в подборе пойдёт стартовый рейтинг`);
+		return;
+	}
+	// Запись исхода могла успеть раньше и положить в сессию более свежий профиль.
+	if (session.profile === undefined) session.profile = result.value;
+	pushProfile(session);
+}
+
+/** Профиль игрока изменился: запомнить в его сессии и показать, если он ещё здесь. */
+function profileChanged(userId: number, profile: Profile): void {
+	const session = sessions.get(userId);
+	if (session === undefined || !alive(session)) return;
+	session.profile = copyProfile(profile);
+	pushProfile(session);
+}
+
+/** Итог записи рейтинга — на экран исхода игрока, если он ещё на сервере. */
+function sendRating(userId: number, code: number, delta: number, rating: number): void {
+	const session = sessions.get(userId);
+	if (session === undefined || !alive(session) || !session.synced) return;
+	remotes.state.FireClient(session.player, "rating", code, delta, rating);
+}
+
+/** Записать исход. Возвращает false, если что-то не записалось: задание нужно повторить. */
+function runResultJob(job: ResultJob): boolean {
+	const profiles = getProfiles();
+	const solo = job.solo;
+	if (solo !== undefined) {
+		const saved = profiles.update(solo.userId, (profile) => applySolo(profile, solo.won));
+		if (!saved.ok || saved.value === undefined) return false;
+		print(`${LOG} профиль: соло ${solo.won ? "победа" : "поражение"} записано: userId=${solo.userId}`);
+		profileChanged(solo.userId, saved.value);
+		return true;
+	}
+	const pvp = job.pvp;
+	if (pvp === undefined) return true;
+	if (job.changes === undefined) {
+		const a = profiles.load(pvp.ids[0]);
+		const b = profiles.load(pvp.ids[1]);
+		if (!a.ok || !b.ok || a.value === undefined || b.value === undefined) return false;
+		job.changes = settlePvp(pvp.matchId, a.value, pvp.ids[0], b.value, pvp.ids[1], pvp.scoreA, pvp.atSec);
+		print(
+			`${LOG} рейтинг: матч=${pvp.matchId} ${pvp.ids[0]}(${a.value.rating}) против ${pvp.ids[1]}(${b.value.rating}) ` +
+				`очки=${pvp.scoreA} ${job.changes[0].rated ? `изменение=${job.changes[0].delta}` : "лимит пары — без изменения"}`,
+		);
+	}
+	let done = true;
+	for (let i = 0; i < 2; i++) {
+		const userId = pvp.ids[i];
+		const change = job.changes[i];
+		if (!job.profileDone[i]) {
+			// Фактическое изменение: у нижней границы рейтинга оно меньше расчётного.
+			let before: number | undefined;
+			const saved = profiles.update(userId, (profile) => {
+				const applied = applyPvp(profile, change);
+				before = applied !== undefined ? profile.rating : undefined;
+				return applied;
+			});
+			if (!saved.ok || saved.value === undefined) {
+				done = false;
+				continue;
+			}
+			job.profileDone[i] = true;
+			profileChanged(userId, saved.value);
+			// Матч уже был записан раньше (повтор после сбоя) — показываем расчётное изменение.
+			const delta = before !== undefined ? saved.value.rating - before : change.delta;
+			sendRating(userId, change.rated ? RATING_CODE.rated : RATING_CODE.pairLimit, delta, saved.value.rating);
+		}
+		if (!job.boardDone[i]) {
+			// Рейтинг для таблицы — из профиля: он уже записан, повтор прочтёт то же.
+			const current = profiles.load(userId);
+			if (current.ok && current.value !== undefined && profiles.setScore(userId, current.value.rating)) {
+				job.boardDone[i] = true;
+				// Таблица этого сервера устарела: следующий запрос перечитает её.
+				if (boardCache !== undefined) boardCache.atSec = -RATING_IO.boardRefreshSec;
+			} else {
+				done = false;
+			}
+		}
+	}
+	return done;
+}
+
+function describeJob(job: ResultJob): string {
+	if (job.solo !== undefined) return `матч #${job.matchNo} соло userId=${job.solo.userId}`;
+	if (job.pvp !== undefined) return `матч #${job.matchNo} id=${job.pvp.matchId} игроки=${job.pvp.ids[0]},${job.pvp.ids[1]}`;
+	return "пусто";
+}
+
+/** Выполнить задание; неудачу — в очередь дозаписи. Ждёт хранилище. */
+function submitResultJob(job: ResultJob): void {
+	jobsRunning++;
+	const [ok, result] = xpcall(
+		() => runResultJob(job),
+		(err) => debug.traceback(tostring(err)),
+	);
+	jobsRunning--;
+	if (ok && result === true) return;
+	if (!ok) warn(`${LOG} ошибка записи исхода (${describeJob(job)}): ${tostring(result)}`);
+	job.tries++;
+	if (job.tries > RATING_IO.pendingTries) {
+		warn(`${LOG} исход потерян после ${job.tries} попыток: ${describeJob(job)}`);
+		return;
+	}
+	if (job.tries === 1) {
+		warn(`${LOG} исход не записан, отложен на дозапись: ${describeJob(job)}`);
+		const pvp = job.pvp;
+		if (pvp !== undefined) {
+			for (let i = 0; i < 2; i++) {
+				if (!job.profileDone[i]) sendRating(pvp.ids[i], RATING_CODE.pending, 0, 0);
+			}
+		}
+	}
+	pendingJobs.push(job);
+}
+
+/** Повторить отложенные записи исходов. Ждёт хранилище. */
+function flushPendingJobs(): void {
+	if (pendingJobs.size() === 0) return;
+	const jobs = [...pendingJobs];
+	pendingJobs.clear();
+	print(`${LOG} дозапись исходов: заданий=${jobs.size()}`);
+	for (const job of jobs) submitResultJob(job);
+}
+
+/**
+ * Только в Studio и только с профилями в памяти: `OsadaDebugRated` делает отладочный PvP
+ * рейтинговым против воображаемого соперника `userId = -1` с рейтингом `OsadaDebugGhostRating`.
+ */
+function debugRatedOpponent(match: ServerMatch): number | undefined {
+	if (!RunService.IsStudio() || match.matchId !== undefined || match.seats.size() !== 1) return undefined;
+	if (Workspace.GetAttribute("OsadaDebugRated") !== true || getProfiles().online) return undefined;
+	const rating = Workspace.GetAttribute("OsadaDebugGhostRating");
+	if (typeIs(rating, "number")) {
+		getProfiles().update(-1, (profile) => {
+			profile.rating = math.max(RATING.min, math.floor(rating));
+			return profile;
+		});
+	}
+	return -1;
+}
+
+/** Матч дошёл до исхода: записать его в профили (спека §7.3). Вызов не ждёт. */
+function recordResult(match: ServerMatch): void {
+	const core = match.core;
+	const winner = core.world.winner;
+	if (match.failed || winner === undefined || match.seats.size() === 0) return;
+	// Партия, в которую соперник так и не пришёл, не рейтинговая, даже если в ней засчитана сдача.
+	if (core.presence !== undefined && !core.presence.started) return;
+	const job: ResultJob = {
+		matchNo: match.id,
+		solo: undefined,
+		pvp: undefined,
+		changes: undefined,
+		profileDone: [false, false],
+		boardDone: [false, false],
+		tries: 0,
+	};
+	if (core.mode === "solo") {
+		// Ничья в соло (оба замка пали разом) в счётчики не идёт.
+		if (winner === "draw") return;
+		const seat = match.seats[0];
+		job.solo = { userId: seat.userId, won: winner === seat.seat.side };
+		task.spawn(() => submitResultJob(job));
+		return;
+	}
+	const atSec = os.time();
+	task.spawn(() => {
+		let matchId = match.matchId;
+		const ids = new Map<PlayerId, number>();
+		for (const seat of match.seats) ids.set(seat.seat.side, seat.userId);
+		if (matchId === undefined) {
+			const ghost = debugRatedOpponent(match);
+			if (ghost === undefined) return;
+			matchId = HttpService.GenerateGUID(false);
+			ids.set(match.seats[0].seat.side === "player" ? "ai" : "player", ghost);
+		}
+		const first = ids.get("player");
+		const second = ids.get("ai");
+		if (first === undefined || second === undefined) return;
+		job.pvp = { matchId, ids: [first, second], scoreA: scoreOf(winner, "player"), atSec };
+		submitResultJob(job);
+	});
+}
+
+// --- Таблица лидеров (спека §7.3) ------------------------------------------------------------
+
+/** Верх таблицы из памяти сервера; устаревший перечитывается. Ждёт хранилище. */
+function readBoard(): BoardCache | undefined {
+	while (boardRefreshing) task.wait(0.1);
+	const cached = boardCache;
+	if (cached !== undefined && os.clock() - cached.atSec < RATING_IO.boardRefreshSec) return cached;
+	// Хранилище только что не ответило: ждущие не повторяют попытки друг за другом.
+	if (boardFailedAtSec !== undefined && os.clock() - boardFailedAtSec < BOARD_FAIL_PAUSE_SEC) return cached;
+	boardRefreshing = true;
+	const [ok, result] = xpcall(
+		() => {
+			const top = getProfiles().top(RATING.boardSize);
+			if (!top.ok || top.value === undefined) return undefined;
+			const ids: number[] = [];
+			for (const row of top.value) ids.push(row.userId);
+			const fresh: BoardCache = { rows: top.value, names: namesOf(ids), atSec: os.clock() };
+			return fresh;
+		},
+		(err) => debug.traceback(tostring(err)),
+	);
+	boardRefreshing = false;
+	if (!ok) warn(`${LOG} ошибка чтения таблицы: ${tostring(result)}`);
+	if (!ok || result === undefined) {
+		boardFailedAtSec = os.clock();
+		return cached;
+	}
+	boardFailedAtSec = undefined;
+	boardCache = result as BoardCache;
+	print(`${LOG} таблица лидеров прочитана: строк=${boardCache.rows.size()}`);
+	return boardCache;
+}
+
+/** Отправить игроку таблицу: имена, рейтинги, его место (0 — не в таблице) и рейтинг. */
+function sendBoard(session: Session): void {
+	const board = readBoard();
+	if (!alive(session) || !session.synced) return;
+	const player = session.player;
+	// Профиль не прочитался — рейтинг неизвестен (-1): клиент не показывает выдуманное число.
+	let rating = session.profile !== undefined ? session.profile.rating : -1;
+	if (board === undefined) {
+		remotes.state.FireClient(player, "board", 0, [], [], 0, rating);
+		return;
+	}
+	const rank = rankOf(board.rows, player.UserId);
+	if (rating < 0 && rank > 0) rating = board.rows[rank - 1].rating;
+	const names: string[] = [];
+	const ratings: number[] = [];
+	for (const row of board.rows) {
+		// Имя не получено (сбой запроса или выдуманный соперник) — клиент подставит «Игрок».
+		names.push(board.names.get(row.userId) ?? "");
+		ratings.push(row.rating);
+	}
+	remotes.state.FireClient(player, "board", 1, names, ratings, rank, rating);
+}
+
 function logFinished(match: ServerMatch): void {
 	if (match.finished) return;
 	match.finished = true;
@@ -940,11 +1290,15 @@ function logFinished(match: ServerMatch): void {
 	);
 }
 
-/** Исход записан в лог, записи активного матча стёрты: вернуться в этот матч уже нельзя. */
+/**
+ * Исход записан в лог, записи активного матча стёрты (вернуться в этот матч уже нельзя),
+ * результат уходит в профили.
+ */
 function finishMatch(match: ServerMatch): void {
 	if (match.finished) return;
 	logFinished(match);
 	if (match.matchId !== undefined) task.spawn(() => clearRecords(match));
+	recordResult(match);
 }
 
 /** Оба игрока пришли: партия началась (спека §7.1). */
@@ -1164,13 +1518,19 @@ function onPlayerAdded(player: Player): void {
 		record: undefined,
 		entry: undefined,
 		entryPutAtSec: 0,
+		entryQueued: false,
 		transferRecord: undefined,
 		transferNotice: NOTICE.none,
 		transferRequeue: false,
 		transferAttempt: 0,
+		profile: undefined,
+		// На сервере матча профиль не читается: меню и подбора там нет.
+		profileLoaded: reservedServer,
 	};
 	sessions.set(player.UserId, session);
 	task.spawn(() => resolveSession(session));
+	// На сервере матча меню нет: рейтинг игрок получит вместе с исходом.
+	if (!reservedServer) task.spawn(() => loadProfile(session));
 }
 
 Players.PlayerAdded.Connect(onPlayerAdded);
@@ -1181,6 +1541,7 @@ Players.PlayerRemoving.Connect((player) => {
 	limiters.delete(userId);
 	lastReadySec.delete(userId);
 	lastSyncSec.delete(userId);
+	lastBoardSec.delete(userId);
 	const session = sessions.get(userId);
 	if (session !== undefined && session.player === player) {
 		sessions.delete(userId);
@@ -1202,6 +1563,7 @@ onTeleportFailed((player, reason) => {
 
 task.spawn(() => {
 	store = createMatchStore(reservedServer);
+	profileStore = createProfileStore(store.online);
 	let waitedSec = 0;
 	while (true) {
 		// Период опроса; свежая запись в очереди опрашивается сразу.
@@ -1221,6 +1583,20 @@ game.BindToClose(() => {
 		if (match.matchId === undefined || match.finished) continue;
 		print(`${LOG} сервер закрывается: матч #${match.id} не завершён — записи стираются`);
 		clearRecords(match);
+	}
+	// Исходы, которые ещё пишутся или ждут дозаписи: последняя попытка до закрытия.
+	const deadline = os.clock() + 20;
+	while (jobsRunning > 0 && os.clock() < deadline) task.wait(0.2);
+	flushPendingJobs();
+	if (pendingJobs.size() > 0) warn(`${LOG} сервер закрывается: исходов не записано=${pendingJobs.size()}`);
+});
+
+// Дозапись исходов, не записанных с первого раза (спека §7.3).
+task.spawn(() => {
+	while (true) {
+		task.wait(RATING_IO.pendingEverySec);
+		const [ok, trace] = xpcall(flushPendingJobs, (err) => debug.traceback(tostring(err)));
+		if (!ok) warn(`${LOG} ошибка дозаписи исходов: ${tostring(trace)}`);
 	}
 });
 
