@@ -25,10 +25,12 @@ import { STRINGS, type Locale, type Strings } from "../shared/strings";
 import { bufferToBytes, unpackUnitRows, waitForRemotes } from "../shared/wire";
 import { CameraController } from "./camera";
 import { BuildingView } from "./buildings";
+import { AmbientView } from "./ambient";
 import { EntityView } from "./entities";
 import { FxView } from "./fx";
 import { SoundBoard } from "./sound";
 import { enemyNearCastle } from "../shared/fxModel";
+import { FlagField } from "./flags";
 import { FogView } from "./fogView";
 import { makeScreenGui, refreshScales, setClickHandler, setTouchLayout, uiScale } from "./gui";
 import { Hud } from "./hud";
@@ -64,13 +66,15 @@ worldFolder.Parent = Workspace;
 
 const map = createMap();
 const library = new ModelLibrary();
-const terrain = new TerrainView(worldFolder, library);
+const flags = new FlagField(worldFolder);
+const terrain = new TerrainView(worldFolder, library, flags);
 // До начала партии вся карта под туманом: за меню не видно ни леса, ни жил.
 const fogView = new FogView(worldFolder, terrain);
 const entities = new EntityView(worldFolder);
-const buildings = new BuildingView(worldFolder, library);
+const buildings = new BuildingView(worldFolder, library, flags);
+const ambient = new AmbientView(worldFolder, terrain);
 const sound = new SoundBoard();
-const fx = new FxView(worldFolder, (id, nowSec) => sound.play(id, nowSec));
+const fx = new FxView(worldFolder, (id, nowSec) => sound.play(id, nowSec), (kind) => entities.createShotMesh(kind));
 setClickHandler(() => sound.play("tick", os.clock()));
 /** Первую секунду партии «юнит готов» молчит: стартовый снапшот — не найм. */
 const ARRIVAL_GRACE_SEC = 1;
@@ -303,6 +307,8 @@ function buildHud(touch: boolean): void {
 	input.setTouchScheme(touch);
 	cameraController.setTouchScheme(touch);
 	entities.setShadows(!touch);
+	fx.setReduced(touch);
+	ambient.setReduced(touch);
 	hudDirty = true;
 	// Туман и постройки на новой миникарте появятся со следующим пересчётом тумана.
 	fogTimerSec = 0;
@@ -465,6 +471,7 @@ remotes.state.OnClientEvent.Connect((...args: unknown[]) => {
 		entities.clear();
 		buildings.clear();
 		fx.clear();
+		ambient.reset();
 		matchStartedAtSec = os.clock();
 		fogView.reset();
 		minimap.reset();
@@ -593,6 +600,10 @@ RunService.RenderStepped.Connect((dt) => {
 		overlays.update(current, selection, now, dt);
 		fogView.update(dt);
 		terrain.animate(dt);
+		const [viewMin, viewMax] = viewBounds();
+		flags.update(now, viewMin, viewMax);
+		ambient.update(now, viewMin, viewMax);
+		if (!touchScheme) terrain.sway(now, viewMin, viewMax);
 		if (current === undefined || grid === undefined) return;
 
 		// Эффекты читают состояние юнитов до того, как отрисовка заберёт очередь погибших.
@@ -613,7 +624,6 @@ RunService.RenderStepped.Connect((dt) => {
 			minimap.updateSlow(current, grid);
 			if (current.outcome === OUTCOME_CODE.playing && enemyNearCastle(current)) sound.play("alert", now);
 		}
-		const [viewMin, viewMax] = viewBounds();
 		minimap.updateFast(current, now, viewMin, viewMax);
 
 		hudTimerSec -= dt;

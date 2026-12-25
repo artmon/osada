@@ -38,7 +38,7 @@ export interface FogField {
   isMoving: boolean[];
 }
 
-/** Множитель плотности за краем карты: на краю 1, у края картинки почти 0. */
+/** Множитель плотности за краем карты: на краю 1, у края картинки 0. */
 export function rimFade(imageCol: number, imageRow: number): number {
   const beyondCol = max(MARGIN - imageCol, imageCol - (MARGIN + WORLD.cols - 1));
   const beyondRow = max(MARGIN - imageRow, imageRow - (MARGIN + WORLD.rows - 1));

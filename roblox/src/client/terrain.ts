@@ -3,16 +3,19 @@
 // и их видимость: предмет прячется в неразведанной клетке и под постройкой.
 
 import { MAP_LAYOUT, WORLD } from "game/constants";
+import { AMBIENT, treeLean } from "../shared/ambientModel";
 import { MAP_STUDS, VIEW } from "../shared/cameraMath";
 import type { ClientStore } from "../shared/clientState";
 import { FOG_VIEW } from "../shared/fogModel";
 import type { SceneryModel } from "../shared/models";
-import { WORLD_TEXTURES } from "../shared/models";
 import { VEIN_CODE, veinCode } from "../shared/protocol";
 import { chance, edgeProps, forestProps, groundProps, SCENERY, WATER_LEVEL, type Prop } from "../shared/scenery";
+import type { Flag, FlagField } from "./flags";
 import { buildGroundAsync } from "./ground";
 import type { ModelLibrary } from "./modelLibrary";
 import { makePart, PALETTE } from "./parts";
+
+const Workspace = game.GetService("Workspace");
 
 const S = VIEW.studsPerTile;
 const LOG = "[Osada]";
@@ -22,7 +25,17 @@ const PROPS_PER_FRAME = 160;
 const VEIN_SCALE = 4.6;
 /** Самородки крупнее камня под ними: жилу нельзя спутать с простым валуном. */
 const GOLD_SCALE = 5.8;
-const FLAG_SCALE = 13;
+const FLAG = { size: 1, pole: 3.7 } as const;
+/** Дерево за краем кадра на столько стадов ещё качается. */
+const SWAY_MARGIN = 6;
+
+const TREES: ReadonlySet<SceneryModel> = new Set<SceneryModel>([
+	"treeFir",
+	"treeOval",
+	"treeRound",
+	"saplingsFir",
+	"saplingsOval",
+]);
 
 const BRIDGE = {
 	/** Верх настила чуть выше земли: ниже колец выделения он быть не должен. */
@@ -38,9 +51,18 @@ function cellIndex(col: number, row: number): number {
 
 interface VeinView {
 	cell: number;
-	flag: BasePart[];
+	flag: Flag;
 	/** Последний применённый код владельца. */
 	code: number;
+}
+
+/** Дерево, которое качает ветер: `rest` — место меша относительно комля. */
+interface Tree {
+	part: BasePart;
+	root: CFrame;
+	rest: CFrame;
+	/** −1 — за краем карты, тумана там нет. */
+	cell: number;
 }
 
 export class TerrainView {
@@ -54,10 +76,15 @@ export class TerrainView {
 	/** Клетки под постройками: декор на них спрятан. */
 	private covered = new Set<number>();
 	private veins: VeinView[] = [];
+	private trees: Tree[] = [];
+	private swayFrom = 0;
+	private moveParts: BasePart[] = [];
+	private moveFrames: CFrame[] = [];
 
 	constructor(
 		parent: Instance,
 		private library: ModelLibrary,
+		private flags: FlagField,
 	) {
 		this.folder = new Instance("Folder");
 		this.folder.Name = "Terrain";
@@ -112,6 +139,37 @@ export class TerrainView {
 		for (const [cell] of this.appearing) this.refreshCell(cell);
 	}
 
+	/** Виден ли декор клетки: разведана и не застроена. */
+	isPropShown(col: number, row: number): boolean {
+		return this.shownShare(cellIndex(col, row)) > 0;
+	}
+
+	/** Каждый кадр: ветер качает деревья в кадре. Если их слишком много — по очереди. */
+	sway(nowSec: number, viewMin: Vector2, viewMax: Vector2): void {
+		const total = this.trees.size();
+		const parts = this.moveParts;
+		const frames = this.moveFrames;
+		let looked = 0;
+		while (looked < total && parts.size() < AMBIENT.maxSwaying) {
+			const tree = this.trees[this.swayFrom];
+			this.swayFrom = (this.swayFrom + 1) % total;
+			looked++;
+			const at = tree.root.Position;
+			if (at.X < viewMin.X - SWAY_MARGIN || at.X > viewMax.X + SWAY_MARGIN) continue;
+			if (at.Z < viewMin.Y - SWAY_MARGIN || at.Z > viewMax.Y + SWAY_MARGIN) continue;
+			if (tree.cell >= 0 && this.shownShare(tree.cell) === 0) continue;
+			const lean = treeLean(at.X, at.Z, nowSec);
+			// Наклон по ветру: ось поворота лежит в плоскости земли поперёк него.
+			const tilt = CFrame.Angles(lean * AMBIENT.windZ, 0, -lean * AMBIENT.windX);
+			parts.push(tree.part);
+			frames.push(tree.root.mul(tilt).mul(tree.rest));
+		}
+		if (parts.isEmpty()) return;
+		Workspace.BulkMoveTo(parts, frames, Enum.BulkMoveMode.FireCFrameChanged);
+		parts.clear();
+		frames.clear();
+	}
+
 	/** Спрятать декор под постройками и переставить флажки жил. */
 	update(store: ClientStore): void {
 		const covered = new Set<number>();
@@ -131,11 +189,7 @@ export class TerrainView {
 			const code = store.veins[i] ?? VEIN_CODE.neutral;
 			if (vein.code === code) continue;
 			vein.code = code;
-			const own = code === ownCode;
-			for (const part of vein.flag) {
-				if (part.IsA("MeshPart")) part.TextureID = `rbxassetid://${own ? WORLD_TEXTURES.own : WORLD_TEXTURES.enemy}`;
-				else part.Color = own ? PALETTE.own : PALETTE.enemy;
-			}
+			this.flags.paint(vein.flag, code === ownCode);
 			this.refreshCell(vein.cell);
 		}
 	}
@@ -146,7 +200,7 @@ export class TerrainView {
 		if (parts !== undefined) for (const part of parts) setShown(part, shown);
 		for (const vein of this.veins) {
 			if (vein.cell !== cell) continue;
-			for (const part of vein.flag) setShown(part, vein.code !== VEIN_CODE.neutral ? shown : 0);
+			this.flags.setShown(vein.flag, vein.code !== VEIN_CODE.neutral ? shown : 0);
 		}
 	}
 
@@ -191,6 +245,11 @@ export class TerrainView {
 		const ground = new CFrame(prop.x, prop.y, prop.z).mul(CFrame.Angles(0, prop.yaw, 0));
 		const mesh = this.library.create(prop.model, ground, new Vector3(prop.scale, prop.scale * prop.stretch, prop.scale));
 		const parts = mesh !== undefined ? [mesh] : fallbackParts(prop.model, prop.x, prop.y, prop.z);
+		if (mesh !== undefined && TREES.has(prop.model)) {
+			const root = new CFrame(prop.x, prop.y, prop.z);
+			const cell = prop.col >= 0 ? cellIndex(prop.col, prop.row) : -1;
+			this.trees.push({ part: mesh, root, rest: root.ToObjectSpace(mesh.CFrame), cell });
+		}
 		if (prop.col >= 0) {
 			this.addToCell(prop.col, prop.row, parts);
 		} else {
@@ -215,19 +274,8 @@ export class TerrainView {
 			this.addToCell(col, row, [base, nugget]);
 		}
 
-		// Полотнище смотрит вдоль оси X: так флажок виден камере с обеих сторон карты.
-		const flagX = x + 1.4;
-		const flagZ = z - 1.6;
-		const pole = new CFrame(flagX, 0, flagZ).mul(CFrame.Angles(0, math.pi / 2, 0));
-		const mesh = this.library.create("flag", pole, uniform(FLAG_SCALE));
-		const flag: BasePart[] =
-			mesh !== undefined
-				? [mesh]
-				: [makePart(this.folder, new Vector3(0.3, 3.4, 0.3), new Vector3(flagX, 1.7, flagZ), PALETTE.own)];
-		for (const part of flag) {
-			setShown(part, 0);
-			part.Parent = this.folder;
-		}
+		const flag = this.flags.add(new Vector3(x + 1.4, 0, z - 1.6), FLAG.size, true, FLAG.pole);
+		this.flags.setShown(flag, 0);
 		this.veins.push({ cell: cellIndex(col, row), flag, code: VEIN_CODE.neutral });
 	}
 

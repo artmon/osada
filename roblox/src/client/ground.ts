@@ -45,6 +45,11 @@ function occupancyFor(height: number, floorY: number): number {
 	return math.clamp((height - floorY - VOXEL / 2) / VOXEL, 0, 1);
 }
 
+/** То же для воды: её поверхность — `floorY + 4 × заполненность` (замер в Studio), без сдвига земли. */
+function waterOccupancyFor(height: number, floorY: number): number {
+	return math.clamp((height - floorY) / VOXEL, 0, 1);
+}
+
 function setupMaterials(terrain: Terrain): void {
 	const slots = terrain as unknown as SlotTerrain;
 	const variant = MaterialService.WaitForChild(VARIANT, 5);
@@ -89,7 +94,7 @@ function writeStrip(terrain: Terrain, fromCol: number, toCol: number): void {
 					materialCol[layer][r] = slot;
 					solidCol[layer][r] = solid;
 				}
-				if (wet && solid < 1) liquidCol[layer][r] = occupancyFor(WATER_LEVEL, floorY);
+				if (wet && solid < 1) liquidCol[layer][r] = waterOccupancyFor(WATER_LEVEL, floorY);
 			}
 		}
 		materials.push(materialCol);

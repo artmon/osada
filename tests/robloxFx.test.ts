@@ -250,6 +250,26 @@ describe('события эффектов', () => {
     expect(simulate(store, prev + 1, 2)).toEqual([]);
   });
 
+  it('выстрел помнит свою сторону: от неё зависит оперение стрелы', () => {
+    for (const viewer of ['player', 'ai'] as const) {
+      const store = createClientStore(viewer);
+      applySnapshotRows(store, 1, row(4, 200, 200, { unitType: 'archer', owner: 'player', attacking: true, aimDx: 96 }), 0);
+      state(store, 1, buildingRow(3, 'ai', 'tower', 20, 30), [], []);
+      applyTowerShots(store, 2, [3, quantizePos(900), quantizePos(1000)], 10);
+      const events: FxEvent[] = [];
+      for (let t = 10; t < 10 + NET.towerShotHoldSec + ATTACK_CYCLE * 2; t += 1 / 60) {
+        applyTowerShots(store, 2, [3, quantizePos(900), quantizePos(1000)], t);
+        collectFxEvents(store, t, t + 1 / 60, events);
+      }
+      const arrows = events.filter((event) => event.kind === 'arrow');
+      const shots = events.filter((event) => event.kind === 'tower');
+      expect(arrows.length).toBeGreaterThan(0);
+      expect(shots.length).toBeGreaterThan(0);
+      expect(arrows.every((event) => event.own === (viewer === 'player'))).toBe(true);
+      expect(shots.every((event) => event.own === (viewer === 'ai'))).toBe(true);
+    }
+  });
+
   it('строки выстрела со старым seq не откатывают цель', () => {
     const store = createClientStore('player');
     applyTowerShots(store, 5, [3, quantizePos(900), quantizePos(1000)], 1);

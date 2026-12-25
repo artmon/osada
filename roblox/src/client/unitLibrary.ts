@@ -72,6 +72,15 @@ export class UnitLibrary {
 		return parts;
 	}
 
+	/** Отдельный меш юнита (снаряд); undefined — ещё не загрузился. */
+	createMesh(mesh: UnitMesh, scale: number): MeshPart | undefined {
+		const template = this.templates.get(mesh);
+		if (template === undefined) return undefined;
+		const part = template.Clone();
+		part.Size = template.Size.mul(scale);
+		return part;
+	}
+
 	private loadAsync(): void {
 		const startedAt = os.clock();
 		const requested = new Set<UnitMesh>();

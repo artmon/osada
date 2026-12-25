@@ -20,6 +20,35 @@ export const FX_VIEW = {
   buildReachTiles: 3,
 } as const;
 
+/** Вид эффектов (спека `roblox-grafika.md` §4.2). Когда они случаются, задаёт `FX` из правил игры. */
+export const FX_LOOK = {
+  /** Точек вспышек каждого вида: берутся по кругу, старая уступает новой. */
+  pool: 24,
+  hoofDust: 2,
+  arrowDust: 2,
+  impactDust: 16,
+  impactChunks: 8,
+  hammerChips: 3,
+  hammerSparks: 3,
+  meleeSparks: 7,
+  collapseSmokePerTile: 3,
+  /** Во сколько раз меньше мягких частиц в тач-раскладке. */
+  reduced: 0.5,
+  /** С какой доли жизни комья и щепки начинают уменьшаться. */
+  shrinkFrom: 0.6,
+} as const;
+
+/** Сколько мягких частиц выпустить; хотя бы одна остаётся и на слабом устройстве. */
+export function softCount(count: number, reduced: boolean): number {
+  return reduced ? max(1, floor(count * FX_LOOK.reduced)) : count;
+}
+
+/** Размер твёрдой частицы в доле жизни `t` (0…1): к концу она сходит на нет. */
+export function chunkScale(t: number): number {
+  if (t <= FX_LOOK.shrinkFrom) return 1;
+  return max(0, (1 - t) / (1 - FX_LOOK.shrinkFrom));
+}
+
 export type UnitAnim = 'idle' | 'walk' | 'attack' | 'build';
 
 /** Анимация по состоянию юнита, как в вебе: бой важнее стройки, стройка важнее ходьбы. */
@@ -89,6 +118,8 @@ export type FxKind = 'arrow' | 'stone' | 'melee' | 'hammer' | 'tower' | 'hoof' |
 /** Событие эффекта за кадр; координаты — пиксели мира. */
 export interface FxEvent {
   kind: FxKind;
+  /** Стреляет или бьёт своя сторона: от этого зависит оперение стрелы (у обломков не важно). */
+  own: boolean;
   x: number;
   y: number;
   /** Цель снаряда; у остальных совпадает с точкой события. */
@@ -132,19 +163,28 @@ export function buildSiteOf(store: ClientStore, unit: ClientUnit): WorldPoint | 
   return best;
 }
 
-function pushEvent(out: FxEvent[], kind: FxKind, x: number, y: number, toX: number, toY: number, tiles: number): void {
-  out.push({ kind, x, y, toX, toY, tiles });
+function pushEvent(
+  out: FxEvent[],
+  kind: FxKind,
+  own: boolean,
+  x: number,
+  y: number,
+  toX: number,
+  toY: number,
+  tiles = 0,
+): void {
+  out.push({ kind, own, x, y, toX, toY, tiles });
 }
 
 /** Удар рядом с бьющим в сторону цели, но не дальше размаха. */
-function pushHit(out: FxEvent[], kind: FxKind, unit: ClientUnit, toX: number, toY: number): void {
+function pushHit(out: FxEvent[], kind: FxKind, own: boolean, unit: ClientUnit, toX: number, toY: number): void {
   const dx = toX - unit.x;
   const dy = toY - unit.y;
   const dist = hypot(dx, dy);
   const reach = dist > 0 ? min(1, FX.meleeReachPx / dist) : 0;
   const hitX = unit.x + dx * reach;
   const hitY = unit.y + dy * reach;
-  pushEvent(out, kind, hitX, hitY, hitX, hitY, 0);
+  pushEvent(out, kind, own, hitX, hitY, hitX, hitY);
 }
 
 /**
@@ -157,7 +197,7 @@ function pushHit(out: FxEvent[], kind: FxKind, unit: ClientUnit, toX: number, to
 export function collectFxEvents(store: ClientStore, prevSec: number, nowSec: number, out: FxEvent[]): void {
   for (const collapse of store.collapses) {
     const tiles = min(FX_VIEW.maxCollapseTiles, collapse.cols * collapse.rows);
-    pushEvent(out, 'collapse', collapse.x, collapse.y, collapse.x, collapse.y, tiles);
+    pushEvent(out, 'collapse', false, collapse.x, collapse.y, collapse.x, collapse.y, tiles);
   }
   if (len(store.collapses) > 0) store.collapses = [];
 
@@ -169,22 +209,23 @@ export function collectFxEvents(store: ClientStore, prevSec: number, nowSec: num
     const moving = isMoving(unit);
     const anim = chooseUnitAnim(unit.type, moving, unit.attacking, unit.working);
     const offset = phaseOffset(id);
+    const own = unit.owner === store.owner;
     if (anim === 'attack') {
       if (!crossedPhase(prevSec, nowSec, SPRITES.cycleSec.attack, offset, releasePhase(unit.type))) continue;
       const style = attackStyle(unit.type);
       if (style === 'melee') {
         // Удар рисуется рядом с бьющим: цель-постройка велика, её центр далеко.
-        pushHit(out, 'melee', unit, unit.aimX, unit.aimY);
+        pushHit(out, 'melee', own, unit, unit.aimX, unit.aimY);
       } else {
-        pushEvent(out, style, unit.x, unit.y, unit.aimX, unit.aimY, 0);
+        pushEvent(out, style, own, unit.x, unit.y, unit.aimX, unit.aimY);
       }
     } else if (anim === 'build') {
       if (!crossedPhase(prevSec, nowSec, SPRITES.cycleSec.build, offset, FX_VIEW.hammerPhase)) continue;
       const site = buildSiteOf(store, unit);
-      if (site !== undefined) pushHit(out, 'hammer', unit, site.x, site.y);
+      if (site !== undefined) pushHit(out, 'hammer', own, unit, site.x, site.y);
     } else if (unit.type === 'cavalry' && moving) {
       if (crossedPhase(prevSec, nowSec, FX.hoofDustEverySec, offset, 0)) {
-        pushEvent(out, 'hoof', unit.x, unit.y, unit.x, unit.y, 0);
+        pushEvent(out, 'hoof', own, unit.x, unit.y, unit.x, unit.y);
       }
     }
   }
@@ -196,7 +237,7 @@ export function collectFxEvents(store: ClientStore, prevSec: number, nowSec: num
     if (!crossedPhase(prevSec, nowSec, FX.towerShotEverySec, phaseOffset(id), 0)) continue;
     const x = (building.col + building.cols / 2) * WORLD.tileSize;
     const y = (building.row + building.rows / 2) * WORLD.tileSize;
-    pushEvent(out, 'tower', x, y, shot.x, shot.y, 0);
+    pushEvent(out, 'tower', building.owner === store.owner, x, y, shot.x, shot.y);
   }
 }
 

@@ -23,6 +23,7 @@ import {
 	type FramePair,
 } from "../shared/unitMotion";
 import { UNIT_RIGS } from "../shared/unitPoses";
+import type { ShotKind } from "./fx";
 import { PALETTE } from "./parts";
 import { UnitLibrary, type RigClip } from "./unitLibrary";
 import { buildPrimitive, primitivePose } from "./unitPrimitives";
@@ -30,6 +31,8 @@ import { buildPrimitive, primitivePose } from "./unitPrimitives";
 const Workspace = game.GetService("Workspace");
 
 const PARKED = new CFrame(0, -500, 0);
+/** Снаряд в полёте крупнее, чем в руках: иначе с высоты камеры его не видно. */
+const SHOT_SCALE = { arrow: 1.3, stone: 1.8 } as const;
 /** Сдвиг меньше этого (пиксели мира) не меняет направление взгляда юнита. */
 const TURN_THRESHOLD_PX = 0.5;
 /** Время между кадрами больше этого — скачок: повороты и наклоны не догоняются. */
@@ -96,6 +99,14 @@ export class EntityView {
 		this.folder = new Instance("Folder");
 		this.folder.Name = "Units";
 		this.folder.Parent = parent;
+	}
+
+	/** Меш снаряда: стрела с оперением стороны или камень катапульты. */
+	createShotMesh(kind: ShotKind): MeshPart | undefined {
+		if (kind === "stone") return this.library.createMesh("siegeStone", UNIT_LOOK.siege.scale * SHOT_SCALE.stone);
+		const arrow = this.library.createMesh("arrow", UNIT_LOOK.archer.scale * SHOT_SCALE.arrow);
+		if (arrow !== undefined && kind === "enemyArrow") arrow.TextureID = `rbxassetid://${UNIT_TEXTURES.enemy}`;
+		return arrow;
 	}
 
 	/** Карта повёрнута для второго игрока: наклон фигурок от камеры — в другую сторону. */

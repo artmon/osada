@@ -52,6 +52,11 @@ const STAGE_MODELS: readonly BuildingModel[] = ['stageA', 'stageB', 'stageC'];
 /** Масштаб этапа и лесов у постройки 2×2; у одноклеточной — вдвое меньше. */
 const STAGE = { ground: 5.4, height: 5, scaffoldGround: 3.7, scaffoldHeight: 3.4 } as const;
 
+/** Масштаб модели постройки по земле и по высоте; у стены он свой у каждого пролёта. */
+export function lookScale(kind: BuildingKind): { ground: number; height: number } {
+  return kind === 'wall' ? { ground: 1, height: 1 } : LOOKS[kind];
+}
+
 function place(model: BuildingModel, x: number, z: number, yaw: number, ground: number, height: number): ModelPlace {
   return { model, x, z, yaw, scaleX: ground, scaleY: height, scaleZ: ground };
 }

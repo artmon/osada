@@ -23,7 +23,6 @@ export type SceneryModel =
   | 'waterPlant'
   | 'goldRock'
   | 'gold'
-  | 'flag'
   | 'hills'
   | 'mountain';
 
@@ -80,7 +79,6 @@ export const SCENERY_ORDER: readonly SceneryModel[] = [
   'rockPile',
   'goldRock',
   'gold',
-  'flag',
   'hills',
   'mountain',
   'lily',
@@ -133,7 +131,6 @@ export const SCENERY_MODELS: Record<SceneryModel, ModelSpec> = {
   waterPlant: spec('138748199022248', 0.198, 0.132, 0.216, 0.023, 0.047, 0.015, false),
   goldRock: spec('117944290370869', 0.92, 0.529, 0.712, 0.008, 0.139, -0.017, true),
   gold: spec('121201389400814', 0.77, 0.423, 0.718, 0.012, 0.293, -0.08, true),
-  flag: spec('77936317854677', 0.055, 0.277, 0.264, 0, 0.139, 0.11, true),
   hills: spec('85912266550851', 1.755, 1.332, 1.737, -0.056, 0.666, -0.035, false),
   mountain: spec('134811308809181', 1.855, 2.176, 1.876, -0.034, 1.088, -0.001, false),
 };

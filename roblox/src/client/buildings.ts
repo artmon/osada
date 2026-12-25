@@ -3,6 +3,7 @@
 
 import { BUILDINGS, SPRITES } from "game/constants";
 import type { BuildingKind } from "game/types";
+import { AMBIENT } from "../shared/ambientModel";
 import {
 	BUILD_STAGES,
 	buildingPlaces,
@@ -21,13 +22,16 @@ import {
 import { VIEW } from "../shared/cameraMath";
 import type { ClientBuilding, ClientStore } from "../shared/clientState";
 import { WORLD_TEXTURES } from "../shared/models";
+import { BuildingLifeView } from "./buildingLife";
+import { fade, PARTICLE } from "./bursts";
+import type { FlagField } from "./flags";
 import type { ModelLibrary } from "./modelLibrary";
 import { makePart, PALETTE } from "./parts";
 
 const S = VIEW.studsPerTile;
-const SMOKE_TEXTURE = "rbxasset://textures/particles/smoke_main.dds";
-const FIRE_TEXTURE = "rbxasset://textures/particles/fire_main.dds";
 const DUST_COLOR = Color3.fromRGB(206, 186, 150);
+/** Дым сносит туда же, куда тянет флаги, стады/с². */
+const SMOKE_WIND = new Vector3(AMBIENT.windX, 0, AMBIENT.windZ).mul(1.6);
 /** Дрожь при обрушении, стады. */
 const SHAKE = 0.18;
 
@@ -96,6 +100,8 @@ interface BuildingVisual {
 	damage: number;
 	pieces: Piece[];
 	fx: DamageFx | undefined;
+	/** Флаги, окна, дым из трубы — только у готовой постройки из мешей. */
+	life: BuildingLifeView | undefined;
 	/** Когда начал «выскакивать» нынешний этап. */
 	popAtSec: number | undefined;
 }
@@ -123,6 +129,7 @@ export class BuildingView {
 	constructor(
 		parent: Instance,
 		private library: ModelLibrary,
+		private flags: FlagField,
 	) {
 		this.folder = new Instance("Folder");
 		this.folder.Name = "Buildings";
@@ -158,6 +165,12 @@ export class BuildingView {
 		}
 		store.changedBuildings.clear();
 		this.animate(nowSec);
+		for (const [id, visual] of this.buildings) {
+			if (visual.life === undefined) continue;
+			// Чужие очереди клиенту неизвестны: у врага окна горят ровно.
+			const queue = visual.own ? store.queues.get(visual.kind === "castle" ? 0 : id) : undefined;
+			visual.life.setBusy(queue !== undefined && queue.orders.size() > 0);
+		}
 	}
 
 	// --- Состояние ----------------------------------------------------------------------------
@@ -182,6 +195,7 @@ export class BuildingView {
 				damage: 0,
 				pieces: [],
 				fx: undefined,
+				life: undefined,
 				popAtSec: undefined,
 			};
 			this.buildings.set(building.id, visual);
@@ -196,13 +210,22 @@ export class BuildingView {
 				if (stage === BUILD_STAGES) this.puff(visual, 14);
 			}
 			this.applyDamage(visual, damageLevel(building.hp, building.maxHp), true);
+			if (visual.popAtSec === undefined) this.giveLife(visual);
 		} else {
 			this.applyDamage(visual, damageLevel(building.hp, building.maxHp), false);
 		}
 	}
 
+	/** Флаги и огни ставятся, когда постройка перестала «выскакивать»: они не масштабируются. */
+	private giveLife(visual: BuildingVisual): void {
+		if (visual.life !== undefined || visual.stage !== BUILD_STAGES) return;
+		if (visual.pieces.isEmpty() || visual.pieces[0].item === undefined) return;
+		visual.life = new BuildingLifeView(this.folder, this.flags, visual.kind, this.centerOf(visual), this.flipped, visual.own);
+	}
+
 	private rebuild(visual: BuildingVisual): void {
 		destroyPieces(visual.pieces);
+		dropLife(visual);
 		const complete = visual.stage === BUILD_STAGES;
 		const places = complete
 			? buildingPlaces(visual.kind, visual.col, visual.row, this.flipped)
@@ -254,6 +277,7 @@ export class BuildingView {
 		destroyPieces(visual.pieces);
 		if (visual.fx !== undefined) visual.fx.anchor.Destroy();
 		visual.fx = undefined;
+		dropLife(visual);
 	}
 
 	// --- Повреждения --------------------------------------------------------------------------
@@ -292,7 +316,7 @@ export class BuildingView {
 			return point;
 		};
 		const smoke = new Instance("ParticleEmitter");
-		smoke.Texture = SMOKE_TEXTURE;
+		smoke.Texture = PARTICLE.smoke;
 		smoke.Color = new ColorSequence(Color3.fromRGB(58, 54, 52), Color3.fromRGB(120, 116, 112));
 		smoke.Transparency = fade(0.1);
 		smoke.LightInfluence = 0.6;
@@ -303,13 +327,14 @@ export class BuildingView {
 		smoke.SpreadAngle = new Vector2(14, 14);
 		smoke.Rotation = new NumberRange(0, 360);
 		smoke.RotSpeed = new NumberRange(-25, 25);
+		smoke.Acceleration = SMOKE_WIND;
 		smoke.Parent = attach(0, top * 0.75, 0);
 
 		const fires: ParticleEmitter[] = [];
 		const side = this.flipped ? -1 : 1;
 		for (const spot of SPRITES.damageFireSpots) {
 			const fire = new Instance("ParticleEmitter");
-			fire.Texture = FIRE_TEXTURE;
+			fire.Texture = PARTICLE.fire;
 			fire.Color = new ColorSequence(Color3.fromRGB(255, 205, 80), Color3.fromRGB(235, 70, 18));
 			// Днём на яркой траве чисто светящееся пламя почти не видно — нужна плотность.
 			fire.LightEmission = 0.5;
@@ -348,7 +373,7 @@ export class BuildingView {
 		const anchor = this.createAnchor(this.centerOf(at).add(new Vector3(0, 0.8, 0)));
 		anchor.Size = new Vector3(stats.cols * S, 1, stats.rows * S);
 		const dust = new Instance("ParticleEmitter");
-		dust.Texture = SMOKE_TEXTURE;
+		dust.Texture = PARTICLE.smoke;
 		dust.Color = new ColorSequence(DUST_COLOR);
 		dust.Transparency = fade(0.1);
 		dust.Size = new NumberSequence(1.6, 4.2);
@@ -370,6 +395,7 @@ export class BuildingView {
 		if (visual === undefined) return;
 		this.buildings.delete(id);
 		if (visual.fx !== undefined) visual.fx.anchor.Destroy();
+		dropLife(visual);
 		const stats = BUILDINGS[visual.kind];
 		const area = { col: visual.col, row: visual.row, cols: stats.cols, rows: stats.rows, startSec: nowSec };
 		const top = buildingTop(visual.kind, true, 1);
@@ -418,7 +444,9 @@ export class BuildingView {
 			if (visual.popAtSec === undefined) continue;
 			const scale = popScale(nowSec - visual.popAtSec);
 			for (const piece of visual.pieces) this.scalePiece(piece, scale);
-			if (scale === 1) visual.popAtSec = undefined;
+			if (scale !== 1) continue;
+			visual.popAtSec = undefined;
+			this.giveLife(visual);
 		}
 		for (let i = this.sinking.size() - 1; i >= 0; i--) {
 			const item = this.sinking[i];
@@ -453,17 +481,12 @@ function settle(pieces: Piece[]): void {
 	for (const piece of pieces) piece.home = piece.part.CFrame;
 }
 
+function dropLife(visual: BuildingVisual): void {
+	visual.life?.destroy();
+	visual.life = undefined;
+}
+
 function destroyPieces(pieces: Piece[]): void {
 	for (const piece of pieces) piece.part.Destroy();
 	pieces.clear();
-}
-
-/** Прозрачность частиц: быстрое появление, `from` почти до конца и исчезновение. */
-function fade(from: number): NumberSequence {
-	return new NumberSequence([
-		new NumberSequenceKeypoint(0, 1),
-		new NumberSequenceKeypoint(0.12, from),
-		new NumberSequenceKeypoint(0.6, from + 0.1),
-		new NumberSequenceKeypoint(1, 1),
-	]);
 }
