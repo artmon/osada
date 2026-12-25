@@ -25,7 +25,43 @@ export type SceneryModel =
   | 'hills'
   | 'mountain';
 
-/** Порядок загрузки: сначала то, что видно у замка на старте. */
+export type BuildingModel =
+  | 'castle'
+  | 'tower'
+  | 'wall'
+  | 'wallPost'
+  | 'barracks'
+  | 'stable'
+  | 'workshop'
+  | 'mine'
+  | 'stageA'
+  | 'stageB'
+  | 'stageC'
+  | 'scaffolding'
+  | 'ruins'
+  | 'rubble';
+
+export type ModelName = SceneryModel | BuildingModel;
+
+/** Порядок загрузки построек: сначала свой замок со стенами. */
+export const BUILDING_ORDER: readonly BuildingModel[] = [
+  'castle',
+  'wall',
+  'wallPost',
+  'tower',
+  'barracks',
+  'stable',
+  'workshop',
+  'mine',
+  'stageA',
+  'stageB',
+  'stageC',
+  'scaffolding',
+  'ruins',
+  'rubble',
+];
+
+/** Порядок загрузки местности: сначала то, что видно у замка на старте. */
 export const SCENERY_ORDER: readonly SceneryModel[] = [
   'treeFir',
   'treeOval',
@@ -100,8 +136,30 @@ export const SCENERY_MODELS: Record<SceneryModel, ModelSpec> = {
   mountain: spec('134811308809181', 1.855, 2.176, 1.876, -0.034, 1.088, -0.001, false),
 };
 
+export const BUILDING_MODELS: Record<BuildingModel, ModelSpec> = {
+  castle: spec('103650976120668', 1.975, 3.979, 2.256, 0, 1.99, 0, true),
+  tower: spec('86269089765184', 0.993, 2.192, 1.153, 0, 1.096, -0.003, true),
+  wall: spec('88173119549866', 2, 1.1, 0.8, 0, 0.55, 0, true),
+  wallPost: spec('98058490995557', 0.62, 0.9, 0.62, 0, 0.45, 0, true),
+  barracks: spec('102020904720669', 1.44, 1.64, 1.566, 0, 0.82, -0.063, true),
+  stable: spec('129468940244927', 1.58, 1.091, 1.686, 0, 0.542, 0.02, true),
+  workshop: spec('71149629570596', 1.517, 0.99, 1.478, -0.032, 0.495, -0.059, true),
+  mine: spec('119602697750968', 1.743, 1.833, 1.92, -0.055, 0.916, 0.06, true),
+  stageA: spec('121070293988125', 1.047, 0.286, 0.875, -0.043, 0.137, -0.095, true),
+  stageB: spec('96218746210316', 1.021, 0.636, 1.131, -0.014, 0.312, 0.01, true),
+  stageC: spec('89318218698707', 1.16, 0.986, 1.127, -0.08, 0.487, 0.01, true),
+  scaffolding: spec('105674699807040', 1.9, 1.299, 2.109, -0.022, 0.647, 0.032, true),
+  ruins: spec('90423720547878', 1.539, 0.994, 1.306, -0.051, 0.483, 0.06, true),
+  rubble: spec('74154540588388', 0.9, 0.351, 0.855, 0.025, 0.106, 0.003, true),
+};
+
+export const MODELS: Record<ModelName, ModelSpec> = { ...SCENERY_MODELS, ...BUILDING_MODELS };
+
 /** Палитра набора: у построек и флагов цвет стороны — подмена картинки, геометрия общая. */
 export const WORLD_TEXTURES = {
   own: '76572750597951',
   enemy: '109138177824658',
+  /** Закопчённая палитра горящих построек. */
+  ownBurnt: '130597979201940',
+  enemyBurnt: '76663075436121',
 } as const;

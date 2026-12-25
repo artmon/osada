@@ -4,9 +4,9 @@
 import { FX } from "game/constants";
 import { pxToStuds } from "../shared/cameraMath";
 import type { ClientStore } from "../shared/clientState";
+import { buildingTop } from "../shared/buildingModel";
 import { arcLift, collectFxEvents, soundOfFx, type FxEvent } from "../shared/fxModel";
 import type { SoundId } from "../shared/sounds";
-import { buildingHeight } from "./entities";
 import { makePart } from "./parts";
 
 const Workspace = game.GetService("Workspace");
@@ -35,6 +35,8 @@ const SIZE = {
 const ARROW_FROM = pxToStuds(FX.arrowFromPx);
 const ARROW_TO = pxToStuds(FX.arrowToPx);
 const STONE_FROM = pxToStuds(FX.stoneFromPx);
+/** Лучники стоят на площадке под крышей башни. */
+const TOWER_TOP = buildingTop("tower", true, 1) * 0.75;
 const GRAVITY = pxToStuds(FX.gravityPx);
 
 interface Projectile {
@@ -151,7 +153,7 @@ export class FxView {
 		if (event.kind === "arrow") {
 			this.shoot(false, new Vector3(x, ARROW_FROM, z), event, ARROW_TO, FX.arrowFlightSec, pxToStuds(FX.arrowArcPx));
 		} else if (event.kind === "tower") {
-			const from = new Vector3(x, buildingHeight("tower"), z);
+			const from = new Vector3(x, TOWER_TOP, z);
 			this.shoot(false, from, event, ARROW_TO, FX.arrowFlightSec, pxToStuds(FX.arrowArcPx));
 		} else if (event.kind === "stone") {
 			this.shoot(true, new Vector3(x, STONE_FROM, z), event, 0.3, FX.stoneFlightSec, pxToStuds(FX.stoneArcPx));

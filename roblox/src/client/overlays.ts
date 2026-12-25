@@ -3,10 +3,12 @@
 
 import { BUILDINGS } from "game/constants";
 import type { BuildableBuildingKind } from "game/types";
+import { buildingPlaces, buildingTop } from "../shared/buildingModel";
 import { pxToStuds, VIEW } from "../shared/cameraMath";
 import { unitDrawX, unitDrawY, type ClientStore } from "../shared/clientState";
 import type { UiSelection } from "../shared/hudModel";
-import { buildingHeight, unitHeight } from "./entities";
+import { unitHeight } from "./entities";
+import type { ModelLibrary } from "./modelLibrary";
 import { makePart } from "./parts";
 
 const Workspace = game.GetService("Workspace");
@@ -30,6 +32,7 @@ const COLORS = {
 const UNIT_BAR_WIDTH = 2.6;
 const BAR_HEIGHT = 0.32;
 const MARKER_SEC = 0.45;
+const GHOST_TRANSPARENCY = 0.45;
 
 interface Bar {
 	back: Part;
@@ -50,7 +53,11 @@ export class Overlays {
 	private rings: Part[] = [];
 	private bars: Bar[] = [];
 	private outline: Part[] = [];
-	private ghost: Part;
+	/** Силуэты построек по типу; пока меши не загружены — простая коробка. */
+	private ghosts = new Map<BuildableBuildingKind, BasePart>();
+	private ghostBox: Part;
+	private ghost: BasePart | undefined;
+	private flipped = false;
 	private marker: Part;
 	private markerLeftSec = 0;
 	private markerX = 0;
@@ -58,7 +65,10 @@ export class Overlays {
 	private moveParts: BasePart[] = [];
 	private moveFrames: CFrame[] = [];
 
-	constructor(parent: Instance) {
+	constructor(
+		parent: Instance,
+		private library: ModelLibrary,
+	) {
 		this.folder = new Instance("Folder");
 		this.folder.Name = "Overlays";
 		this.folder.Parent = parent;
@@ -67,8 +77,8 @@ export class Overlays {
 			edge.Material = Enum.Material.Neon;
 			this.outline.push(edge);
 		}
-		this.ghost = makePart(this.folder, new Vector3(S, 2, S), new Vector3(0, -600, 0), COLORS.ghostOk);
-		this.ghost.Transparency = 0.5;
+		this.ghostBox = makePart(this.folder, new Vector3(S, 2, S), new Vector3(0, -600, 0), COLORS.ghostOk);
+		this.ghostBox.Transparency = GHOST_TRANSPARENCY;
 		this.marker = makePart(
 			this.folder,
 			new Vector3(0.2, 3, 3),
@@ -89,15 +99,42 @@ export class Overlays {
 
 	/** Призрак постройки: левый верхний угол в клетках; `kind === undefined` — скрыть. */
 	setGhost(kind: BuildableBuildingKind | undefined, col: number, row: number, allowed: boolean): void {
-		if (kind === undefined) {
-			this.ghost.CFrame = PARKED;
-			return;
-		}
+		const previous = this.ghost;
+		this.ghost = kind !== undefined ? this.ghostOf(kind) : undefined;
+		if (previous !== undefined && previous !== this.ghost) previous.CFrame = PARKED;
+		const ghost = this.ghost;
+		if (kind === undefined || ghost === undefined) return;
 		const stats = BUILDINGS[kind];
-		const height = buildingHeight(kind);
-		this.ghost.Size = new Vector3(stats.cols * S, height, stats.rows * S);
-		this.ghost.Color = allowed ? COLORS.ghostOk : COLORS.ghostBad;
-		this.ghost.CFrame = new CFrame((col + stats.cols / 2) * S, height / 2, (row + stats.rows / 2) * S);
+		const center = new CFrame((col + stats.cols / 2) * S, 0, (row + stats.rows / 2) * S);
+		ghost.Color = allowed ? COLORS.ghostOk : COLORS.ghostBad;
+		if (ghost.IsA("MeshPart")) {
+			const place = buildingPlaces(kind, col, row, this.flipped)[0];
+			const scale = new Vector3(place.scaleX, place.scaleY, place.scaleZ);
+			this.library.place(ghost, place.model, center.mul(CFrame.Angles(0, place.yaw, 0)), scale);
+		} else {
+			const height = buildingTop(kind, true, 1);
+			ghost.Size = new Vector3(stats.cols * S, height, stats.rows * S);
+			ghost.CFrame = center.add(new Vector3(0, height / 2, 0));
+		}
+	}
+
+	/** Карта повёрнута: силуэт смотрит фасадом туда же, куда будущая постройка. */
+	setFlipped(flipped: boolean): void {
+		this.flipped = flipped;
+	}
+
+	private ghostOf(kind: BuildableBuildingKind): BasePart {
+		const known = this.ghosts.get(kind);
+		if (known !== undefined) return known;
+		const place = buildingPlaces(kind, 0, 0, false)[0];
+		const mesh = this.library.create(place.model, PARKED, new Vector3(1, 1, 1));
+		if (mesh === undefined) return this.ghostBox;
+		mesh.TextureID = "";
+		mesh.Transparency = GHOST_TRANSPARENCY;
+		mesh.CastShadow = false;
+		mesh.Parent = this.folder;
+		this.ghosts.set(kind, mesh);
+		return mesh;
 	}
 
 	private ring(index: number): Part {
@@ -195,7 +232,7 @@ export class Overlays {
 				if (isSelected || damaged) {
 					this.placeBar(
 						barCount,
-						new Vector3(centerX, buildingHeight(building.kind) + 1.4, centerZ),
+						new Vector3(centerX, buildingTop(building.kind, building.complete, building.progress) + 1.4, centerZ),
 						math.max(3, building.cols * S * 0.8),
 						building.hp / building.maxHp,
 						facing,

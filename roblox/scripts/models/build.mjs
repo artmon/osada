@@ -5,10 +5,11 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { boundsOf, readGltf, readPrimitive, writeGlb } from './gltf.mjs';
 import { compose } from './math.mjs';
-import { repaint, TEAM_CELL } from './palette.mjs';
+import { burnt, repaint, TEAM_CELL } from './palette.mjs';
 import { decodePng, render } from './preview.mjs';
 import { buildRig } from './rig.mjs';
 import { ownShapes } from './shapes.mjs';
+import { buildingShapes } from './buildings.mjs';
 import { groundTexture } from './ground.mjs';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
@@ -83,12 +84,20 @@ function multiplyOffset(offset, pose) {
   return compose(pose.p.map((v, i) => v + offset[i]), pose.q);
 }
 
-/** Меши файла набора. Свой сдвиг или поворот узла не поддержан: деталь молча встала бы не на место. */
-function readModels(name) {
+/** Меши файла набора вместе со сдвигом узла `at`; поворот и масштаб узла не поддержаны. */
+function readParts(name) {
   const doc = readGltf(join(SRC, 'hexagon', `${name}.gltf`));
   return doc.json.nodes.filter((node) => node.mesh !== undefined).map((node) => {
-    if (node.translation || node.rotation || node.scale || node.matrix) throw new Error(`${name}: у узла ${node.name} своя трансформация`);
-    return { ...readPrimitive(doc, node.mesh), name: node.name };
+    if (node.rotation || node.scale || node.matrix) throw new Error(`${name}: у узла ${node.name} свой поворот или масштаб`);
+    return { ...readPrimitive(doc, node.mesh), name: node.name, at: node.translation ?? [0, 0, 0] };
+  });
+}
+
+/** То же для моделей, что грузятся как есть: сдвиг узла там молча поставил бы деталь не на место. */
+function readModels(name) {
+  return readParts(name).map(({ at, ...mesh }) => {
+    if (at.some((v) => v !== 0)) throw new Error(`${name}: у узла ${mesh.name} свой сдвиг`);
+    return mesh;
   });
 }
 
@@ -98,10 +107,13 @@ function buildWorld() {
   for (const [team, stops] of Object.entries(TEAM)) {
     skins[team] = repaint(source, { ...NATURE, ...Object.fromEntries(BUILDING_TEAM_CELLS.map((cell) => [cell, stops])) });
     writeFileSync(join(OUT, `world-${team}.png`), skins[team]);
+    writeFileSync(join(OUT, `world-${team}-burnt.png`), burnt(skins[team]));
   }
   const own = Object.entries(ownShapes()).map(([name, shape]) => ({ ...shape, name }));
   writeSet('world', WORLD.map(readModels), skins.blue, 52);
   writeSet('decor', [...DECOR.map(readModels), ...own.map((mesh) => [mesh])], skins.blue, 105, 1.4);
+  const buildings = Object.entries(buildingShapes(readParts)).map(([name, shape]) => [{ ...shape, name }]);
+  writeSet('buildings', buildings, skins.blue, 78, 2.3);
 }
 
 /** GLB и превью набора: модели в ряд, части одной модели — на одном месте. */

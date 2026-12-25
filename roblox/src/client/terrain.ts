@@ -8,9 +8,9 @@ import type { ClientStore } from "../shared/clientState";
 import type { SceneryModel } from "../shared/models";
 import { WORLD_TEXTURES } from "../shared/models";
 import { VEIN_CODE, veinCode } from "../shared/protocol";
-import { chance, edgeProps, forestProps, groundProps, SCENERY, type Prop } from "../shared/scenery";
+import { chance, edgeProps, forestProps, groundProps, SCENERY, WATER_LEVEL, type Prop } from "../shared/scenery";
 import { buildGroundAsync } from "./ground";
-import { ModelLibrary } from "./modelLibrary";
+import type { ModelLibrary } from "./modelLibrary";
 import { makePart, PALETTE } from "./parts";
 
 const S = VIEW.studsPerTile;
@@ -53,7 +53,6 @@ interface VeinView {
 
 export class TerrainView {
 	private folder: Folder;
-	private library = new ModelLibrary();
 	/** Предметы по клеткам карты. */
 	private props = new Map<number, BasePart[]>();
 	/** Плиты тумана, под которыми декор виден. */
@@ -62,14 +61,22 @@ export class TerrainView {
 	private covered = new Set<number>();
 	private veins: VeinView[] = [];
 
-	constructor(parent: Instance) {
+	constructor(
+		parent: Instance,
+		private library: ModelLibrary,
+	) {
 		this.folder = new Instance("Folder");
 		this.folder.Name = "Terrain";
 		this.folder.Parent = parent;
 		this.buildFarPlane();
 		for (const bridge of MAP_LAYOUT.bridges) this.buildBridge(bridge.col, bridge.row, bridge.cols, bridge.rows);
 		// Земля и модели появляются за меню; ошибка в одном не отменяет другое.
-		this.runAsync("земля", () => buildGroundAsync());
+		this.runAsync("земля", () => {
+			const [ok, err] = pcall(buildGroundAsync);
+			if (ok) return;
+			this.buildPlainGround();
+			throw err;
+		});
 		this.runAsync("модели мира", () => this.populateAsync());
 	}
 
@@ -152,7 +159,7 @@ export class TerrainView {
 	// --- Наполнение ---------------------------------------------------------------------------
 
 	private populateAsync(): void {
-		this.library.loadAsync();
+		this.library.waitAsync();
 		for (const vein of MAP_LAYOUT.veins) this.buildVein(vein.col, vein.row);
 		let count = 0;
 		for (const props of [forestProps(), groundProps(), edgeProps()]) {
@@ -167,8 +174,8 @@ export class TerrainView {
 
 	private addProp(prop: Prop): void {
 		const ground = new CFrame(prop.x, prop.y, prop.z).mul(CFrame.Angles(0, prop.yaw, 0));
-		const mesh = this.library.create(prop.model, ground, prop.scale, prop.stretch);
-		const parts = mesh !== undefined ? [mesh] : fallbackParts(prop.model, prop.x, prop.z);
+		const mesh = this.library.create(prop.model, ground, new Vector3(prop.scale, prop.scale * prop.stretch, prop.scale));
+		const parts = mesh !== undefined ? [mesh] : fallbackParts(prop.model, prop.x, prop.y, prop.z);
 		if (prop.col >= 0) {
 			this.addToCell(prop.col, prop.row, parts);
 		} else {
@@ -180,8 +187,8 @@ export class TerrainView {
 		const x = (col + 0.5) * S;
 		const z = (row + 0.5) * S;
 		const ground = new CFrame(x, 0, z).mul(CFrame.Angles(0, chance(col, row, 81) * math.pi * 2, 0));
-		const rock = this.library.create("goldRock", ground, VEIN_SCALE);
-		const gold = this.library.create("gold", ground, GOLD_SCALE);
+		const rock = this.library.create("goldRock", ground, uniform(VEIN_SCALE));
+		const gold = this.library.create("gold", ground, uniform(GOLD_SCALE));
 		if (rock !== undefined && gold !== undefined) {
 			gold.Reflectance = 0.12;
 			addGlint(gold);
@@ -197,7 +204,7 @@ export class TerrainView {
 		const flagX = x + 1.4;
 		const flagZ = z - 1.6;
 		const pole = new CFrame(flagX, 0, flagZ).mul(CFrame.Angles(0, math.pi / 2, 0));
-		const mesh = this.library.create("flag", pole, FLAG_SCALE);
+		const mesh = this.library.create("flag", pole, uniform(FLAG_SCALE));
 		const flag: BasePart[] =
 			mesh !== undefined
 				? [mesh]
@@ -263,21 +270,35 @@ export class TerrainView {
 		const depth = MAP_STUDS.depth + margin * 2;
 		const centerX = MAP_STUDS.width / 2;
 		const centerZ = MAP_STUDS.depth / 2;
+		const plate = (sizeX: number, sizeZ: number, x: number, z: number) =>
+			makePart(this.folder, new Vector3(sizeX, 1, sizeZ), new Vector3(x, -0.6, z), PALETTE.farGrass);
 		for (const side of [-1, 1]) {
-			makePart(
-				this.folder,
-				new Vector3(width + reach * 2, 1, reach),
-				new Vector3(centerX, -0.6, centerZ + (side * (depth + reach)) / 2),
-				PALETTE.farGrass,
-			);
-			makePart(
-				this.folder,
-				new Vector3(reach, 1, depth),
-				new Vector3(centerX + (side * (width + reach)) / 2, -0.6, centerZ),
-				PALETTE.farGrass,
-			);
+			const z = centerZ + (side * (depth + reach)) / 2;
+			// Углы — отдельные плиты: деталь длиннее 2048 стадов движок обрежет.
+			plate(width, reach, centerX, z);
+			for (const corner of [-1, 1]) plate(reach, reach, centerX + (corner * (width + reach)) / 2, z);
+			plate(reach, depth, centerX + (side * (width + reach)) / 2, centerZ);
 		}
 	}
+
+	/** Terrain не построился: плоская трава и вода, чтобы партия шла не над пустотой. */
+	private buildPlainGround(): void {
+		const margin = SCENERY.marginTiles * S;
+		const river = MAP_LAYOUT.river;
+		const depth = MAP_STUDS.depth + margin * 2;
+		const centerZ = MAP_STUDS.depth / 2;
+		const strip = (from: number, to: number, top: number, color: Color3) =>
+			makePart(this.folder, new Vector3(to - from, 1, depth), new Vector3((from + to) / 2, top - 0.5, centerZ), color);
+		const riverFrom = river.col * S;
+		const riverTo = (river.col + river.cols) * S;
+		strip(-margin, riverFrom, 0, PALETTE.farGrass);
+		strip(riverTo, MAP_STUDS.width + margin, 0, PALETTE.farGrass);
+		strip(riverFrom, riverTo, WATER_LEVEL, PALETTE.water);
+	}
+}
+
+function uniform(scale: number): Vector3 {
+	return new Vector3(scale, scale, scale);
 }
 
 function setVisible(part: BasePart, visible: boolean): void {
@@ -304,9 +325,9 @@ function addGlint(part: BasePart): void {
 }
 
 /** Запасной вид, если меш не загрузился. Мелкий декор просто не рисуется. */
-function fallbackParts(model: SceneryModel, x: number, z: number): BasePart[] {
+function fallbackParts(model: SceneryModel, x: number, y: number, z: number): BasePart[] {
 	if (model === "rock" || model === "rockPile") {
-		return [makePart(undefined, new Vector3(1.4, 0.8, 1.2), new Vector3(x, 0.4, z), PALETTE.rock)];
+		return [makePart(undefined, new Vector3(1.4, 0.8, 1.2), new Vector3(x, y + 0.4, z), PALETTE.rock)];
 	}
 	if (
 		model !== "treeFir" &&
@@ -318,7 +339,7 @@ function fallbackParts(model: SceneryModel, x: number, z: number): BasePart[] {
 		return [];
 	}
 	return [
-		makePart(undefined, new Vector3(0.7, 2.4, 0.7), new Vector3(x, 1.2, z), PALETTE.trunk),
-		makePart(undefined, new Vector3(3.4, 3.4, 3.4), new Vector3(x, 3.4, z), PALETTE.canopy, Enum.PartType.Ball),
+		makePart(undefined, new Vector3(0.7, 2.4, 0.7), new Vector3(x, y + 1.2, z), PALETTE.trunk),
+		makePart(undefined, new Vector3(3.4, 3.4, 3.4), new Vector3(x, y + 3.4, z), PALETTE.canopy, Enum.PartType.Ball),
 	];
 }

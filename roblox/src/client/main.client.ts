@@ -24,6 +24,7 @@ import { ownBoardLine, profileLine, ratingLine } from "../shared/ratingText";
 import { STRINGS, type Locale, type Strings } from "../shared/strings";
 import { bufferToBytes, unpackUnitRows, waitForRemotes } from "../shared/wire";
 import { CameraController } from "./camera";
+import { BuildingView } from "./buildings";
 import { EntityView } from "./entities";
 import { FxView } from "./fx";
 import { SoundBoard } from "./sound";
@@ -33,6 +34,7 @@ import { makeScreenGui, refreshScales, setClickHandler, setTouchLayout, uiScale 
 import { Hud } from "./hud";
 import { InputController } from "./input";
 import { Minimap } from "./minimap";
+import { ModelLibrary } from "./modelLibrary";
 import { Overlays } from "./overlays";
 import { Screens } from "./screens";
 import { hudMetrics, TOUCH, viewShiftFraction, type HudMetrics } from "../shared/touchModel";
@@ -61,18 +63,20 @@ worldFolder.Name = "OsadaWorld";
 worldFolder.Parent = Workspace;
 
 const map = createMap();
-const terrain = new TerrainView(worldFolder);
+const library = new ModelLibrary();
+const terrain = new TerrainView(worldFolder, library);
 const fogView = new FogView(worldFolder, terrain);
 // До начала партии вся карта под туманом: за меню не видно ни леса, ни жил.
 fogView.apply(createFogGrid(map, "player"));
 const entities = new EntityView(worldFolder);
+const buildings = new BuildingView(worldFolder, library);
 const sound = new SoundBoard();
 const fx = new FxView(worldFolder, (id, nowSec) => sound.play(id, nowSec));
 setClickHandler(() => sound.play("tick", os.clock()));
 /** Первую секунду партии «юнит готов» молчит: стартовый снапшот — не найм. */
 const ARRIVAL_GRACE_SEC = 1;
 let matchStartedAtSec = 0;
-const overlays = new Overlays(worldFolder);
+const overlays = new Overlays(worldFolder, library);
 
 function castleFocus(owner: PlayerId): Vector2 {
 	const castle = MAP_LAYOUT.bases[owner].castle;
@@ -449,6 +453,8 @@ remotes.state.OnClientEvent.Connect((...args: unknown[]) => {
 		viewFlipped = owner === "ai";
 		cameraController.setFlipped(viewFlipped);
 		minimap.setFlipped(viewFlipped);
+		buildings.setFlipped(viewFlipped);
+		overlays.setFlipped(viewFlipped);
 		fog = createFogGrid(map, owner);
 		fogTimerSec = 0;
 		hudDirty = true;
@@ -456,6 +462,7 @@ remotes.state.OnClientEvent.Connect((...args: unknown[]) => {
 		readySentAtSec = undefined;
 		screens.setOutcomeRating(undefined);
 		entities.clear();
+		buildings.clear();
 		fx.clear();
 		matchStartedAtSec = os.clock();
 		fogView.reset();
@@ -588,6 +595,7 @@ RunService.RenderStepped.Connect((dt) => {
 		// Эффекты читают состояние юнитов до того, как отрисовка заберёт очередь погибших.
 		fx.update(current, now, dt);
 		entities.sync(current, now);
+		buildings.sync(current, now);
 		if (current.arrivals > 0) {
 			if (now - matchStartedAtSec > ARRIVAL_GRACE_SEC) sound.play("unitReady", now);
 			current.arrivals = 0;

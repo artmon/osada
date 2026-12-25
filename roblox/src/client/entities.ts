@@ -1,16 +1,15 @@
-// Юниты и постройки из примитивов (спека §6.1): закреплённые Part без Humanoid и физики.
+// Юниты из примитивов (спека §6.1): закреплённые Part без Humanoid и физики; постройки — `buildings.ts`.
 // Юниты двигаются одним BulkMoveTo за кадр, модели берутся из пула по типу.
 
-import type { BuildingKind, UnitType } from "game/types";
-import { interpolationAlpha, type ClientBuilding, type ClientStore, type ClientUnit } from "../shared/clientState";
-import { pxToStuds, VIEW } from "../shared/cameraMath";
+import type { UnitType } from "game/types";
+import { interpolationAlpha, type ClientStore, type ClientUnit } from "../shared/clientState";
+import { pxToStuds } from "../shared/cameraMath";
 import { OUTCOME_CODE } from "../shared/protocol";
 import { animPhase, attackStyle, isMoving, releasePhase, unitAnimOf, type UnitAnim } from "../shared/fxModel";
 import { makePart, PALETTE } from "./parts";
 
 const Workspace = game.GetService("Workspace");
 
-const S = VIEW.studsPerTile;
 const PARKED = new CFrame(0, -500, 0);
 /**
  * Юниты крупнее «честного» масштаба, а постройки ниже: с наклонной камеры фигурки
@@ -38,8 +37,6 @@ const ANIM = {
 	deathFallShare: 0.35,
 	deathSinkFrom: 0.5,
 	maxDying: 48,
-	/** Недостроенная постройка растёт от этой доли высоты до полной. */
-	buildMinHeight: 0.2,
 } as const;
 
 /** Пик 0→1→0 в фазе `peak` цикла: замах до пика, возврат после. */
@@ -76,7 +73,7 @@ function unitPose(unit: ClientUnit, anim: UnitAnim, phase: number): CFrame {
 
 interface PartSpec {
 	size: Vector3;
-	/** Центр детали относительно точки на земле (юнит) или центра контура (постройка). */
+	/** Центр детали относительно точки на земле. */
 	offset: Vector3;
 	/** Цвет; undefined — цвет стороны. */
 	color?: Color3;
@@ -111,39 +108,6 @@ const UNIT_SPECS: Record<UnitType, PartSpec[]> = {
 	],
 };
 
-const BUILDING_SPECS: Record<BuildingKind, PartSpec[]> = {
-	castle: [
-		{ size: new Vector3(12, 4.4, 12), offset: new Vector3(0, 2.2, 0), color: PALETTE.stone },
-		{ size: new Vector3(3.4, 6, 3.4), offset: new Vector3(-6, 3, -6), color: PALETTE.stoneDark },
-		{ size: new Vector3(3.4, 6, 3.4), offset: new Vector3(6, 3, -6), color: PALETTE.stoneDark },
-		{ size: new Vector3(3.4, 6, 3.4), offset: new Vector3(-6, 3, 6), color: PALETTE.stoneDark },
-		{ size: new Vector3(3.4, 6, 3.4), offset: new Vector3(6, 3, 6), color: PALETTE.stoneDark },
-		{ size: new Vector3(5, 1.6, 5), offset: new Vector3(0, 5.2, 0) },
-	],
-	tower: [
-		{ size: new Vector3(3, 5.6, 3), offset: new Vector3(0, 2.8, 0), color: PALETTE.stoneDark },
-		{ size: new Vector3(3.6, 1, 3.6), offset: new Vector3(0, 6.1, 0) },
-	],
-	wall: [{ size: new Vector3(S, 2.4, S), offset: new Vector3(0, 1.2, 0), color: PALETTE.stone }],
-	barracks: [
-		{ size: new Vector3(7, 3, 7), offset: new Vector3(0, 1.5, 0), color: PALETTE.wood },
-		{ size: new Vector3(7.5, 1, 7.5), offset: new Vector3(0, 3.5, 0) },
-	],
-	stable: [
-		{ size: new Vector3(7, 2.6, 7), offset: new Vector3(0, 1.3, 0), color: PALETTE.woodLight },
-		{ size: new Vector3(7.5, 0.9, 7.5), offset: new Vector3(0, 3.05, 0) },
-	],
-	workshop: [
-		{ size: new Vector3(7, 3.2, 7), offset: new Vector3(0, 1.6, 0), color: PALETTE.woodDark },
-		{ size: new Vector3(7.5, 0.9, 7.5), offset: new Vector3(0, 3.65, 0) },
-		{ size: new Vector3(1.4, 2, 1.4), offset: new Vector3(2, 4.9, 2), color: PALETTE.stoneDark },
-	],
-	mine: [
-		{ size: new Vector3(3.4, 2, 3.4), offset: new Vector3(0, 1, 0), color: PALETTE.stoneDark },
-		{ size: new Vector3(3.7, 0.7, 3.7), offset: new Vector3(0, 2.35, 0) },
-	],
-};
-
 function specsHeight(specs: PartSpec[], scale: number): number {
 	let top = 0;
 	for (const spec of specs) top = math.max(top, (spec.offset.Y + spec.size.Y / 2) * scale);
@@ -153,10 +117,6 @@ function specsHeight(specs: PartSpec[], scale: number): number {
 /** Высота фигурки юнита в стадах — над ней рисуется полоска HP. */
 export function unitHeight(unitType: UnitType): number {
 	return specsHeight(UNIT_SPECS[unitType], UNIT_SCALE);
-}
-
-export function buildingHeight(kind: BuildingKind): number {
-	return specsHeight(BUILDING_SPECS[kind], 1);
 }
 
 /** Высота, на которой луч курсора «попадает в юнита»: примерно середина фигурки. */
@@ -180,22 +140,10 @@ interface DyingVisual {
 	startSec: number;
 }
 
-interface BuildingVisual {
-	kind: BuildingKind;
-	own: boolean;
-	parts: Part[];
-	centerX: number;
-	centerZ: number;
-	/** Доля высоты, выставленная деталям сейчас. */
-	heightShare: number;
-}
-
 export class EntityView {
 	private unitsFolder: Folder;
-	private buildingsFolder: Folder;
 	private units = new Map<number, UnitVisual>();
 	private pool = new Map<UnitType, UnitVisual[]>();
-	private buildings = new Map<number, BuildingVisual>();
 	/** Переиспользуемые списки для BulkMoveTo. */
 	private moveParts: BasePart[] = [];
 	private moveFrames: CFrame[] = [];
@@ -207,26 +155,14 @@ export class EntityView {
 		this.unitsFolder = new Instance("Folder");
 		this.unitsFolder.Name = "Units";
 		this.unitsFolder.Parent = parent;
-		this.buildingsFolder = new Instance("Folder");
-		this.buildingsFolder.Name = "Buildings";
-		this.buildingsFolder.Parent = parent;
 	}
 
-	/** Убрать всё (новый матч): модели юнитов уходят в пул, постройки удаляются. */
+	/** Убрать всё (новый матч): модели уходят в пул. */
 	clear(): void {
 		for (const [, visual] of this.units) this.release(visual);
 		this.units.clear();
 		for (const item of this.dying) this.release(item.visual);
 		this.dying.clear();
-		for (const [, visual] of this.buildings) {
-			for (const part of visual.parts) part.Destroy();
-		}
-		this.buildings.clear();
-	}
-
-	sync(store: ClientStore, nowSec: number): void {
-		this.syncBuildings(store);
-		this.syncUnits(store, nowSec);
 	}
 
 	private acquire(unit: ClientUnit): UnitVisual {
@@ -262,7 +198,7 @@ export class EntityView {
 		free.push(visual);
 	}
 
-	private syncUnits(store: ClientStore, nowSec: number): void {
+	sync(store: ClientStore, nowSec: number): void {
 		const moveParts = this.moveParts;
 		const moveFrames = this.moveFrames;
 		moveParts.clear();
@@ -349,67 +285,5 @@ export class EntityView {
 		}
 
 		if (moveParts.size() > 0) Workspace.BulkMoveTo(moveParts, moveFrames, Enum.BulkMoveMode.FireCFrameChanged);
-	}
-
-	private syncBuildings(store: ClientStore): void {
-		for (const id of store.removedBuildings) this.removeBuilding(id);
-		store.removedBuildings.clear();
-		for (const id of store.changedBuildings) {
-			const building = store.buildings.get(id);
-			if (building !== undefined) this.upsertBuilding(building, building.owner === store.owner);
-		}
-		store.changedBuildings.clear();
-	}
-
-	private removeBuilding(id: number): void {
-		const visual = this.buildings.get(id);
-		if (visual === undefined) return;
-		for (const part of visual.parts) part.Destroy();
-		this.buildings.delete(id);
-	}
-
-	private upsertBuilding(building: ClientBuilding, own: boolean): void {
-		let visual = this.buildings.get(building.id);
-		if (visual !== undefined && (visual.kind !== building.kind || visual.own !== own)) {
-			this.removeBuilding(building.id);
-			visual = undefined;
-		}
-		if (visual === undefined) {
-			const centerX = (building.col + building.cols / 2) * S;
-			const centerZ = (building.row + building.rows / 2) * S;
-			const parts: Part[] = [];
-			for (const spec of BUILDING_SPECS[building.kind]) {
-				const color = spec.color ?? (own ? PALETTE.own : PALETTE.enemy);
-				parts.push(
-					makePart(
-						this.buildingsFolder,
-						spec.size,
-						new Vector3(centerX + spec.offset.X, spec.offset.Y, centerZ + spec.offset.Z),
-						color,
-						spec.shape,
-					),
-				);
-			}
-			visual = { kind: building.kind, own, parts, centerX, centerZ, heightShare: 1 };
-			this.buildings.set(building.id, visual);
-		}
-		// Стройка: полупрозрачный контур растёт и плотнеет по мере прогресса.
-		const transparency = building.complete ? 0 : 0.5 - 0.4 * building.progress;
-		for (const part of visual.parts) part.Transparency = transparency;
-		const share = building.complete ? 1 : ANIM.buildMinHeight + (1 - ANIM.buildMinHeight) * building.progress;
-		if (share !== visual.heightShare) {
-			visual.heightShare = share;
-			const specs = BUILDING_SPECS[building.kind];
-			for (let i = 0; i < visual.parts.size(); i++) {
-				const spec = specs[i];
-				const part = visual.parts[i];
-				part.Size = new Vector3(spec.size.X, spec.size.Y * share, spec.size.Z);
-				part.Position = new Vector3(
-					visual.centerX + spec.offset.X,
-					spec.offset.Y * share,
-					visual.centerZ + spec.offset.Z,
-				);
-			}
-		}
 	}
 }

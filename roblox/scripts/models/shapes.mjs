@@ -1,5 +1,5 @@
 // Свои low-poly детали в палитре KayKit: то, чего нет в наборе (кусты, цветы, золотая жила).
-import { normalize } from './math.mjs';
+import { compose, normalize, transformPoint, transformVector } from './math.mjs';
 import { PALETTE_COLS, PALETTE_ROWS } from './palette.mjs';
 
 /** Повторяемый «случай»: модель должна собираться одинаковой при каждом запуске. */
@@ -77,6 +77,43 @@ export class Shape {
     }
     return this;
   }
+
+  /** Брусок с центром `center`; `turn` — поворот вокруг вертикали, `lean` — наклон вокруг X. */
+  box(center, size, cell, { turn = 0, lean = 0, light = 0.1, dark = 0.8 } = {}) {
+    const matrix = compose(center, around([0, 1, 0], turn));
+    const tilt = compose([0, 0, 0], around([1, 0, 0], lean));
+    const at = (x, y, z) => transformPoint(matrix, transformPoint(tilt, [x * size[0] / 2, y * size[1] / 2, z * size[2] / 2]));
+    const quad = (a, b, c, d, shades) => {
+      this.triangle(at(...a), at(...b), at(...c), cell, [shades[0], shades[1], shades[2]]);
+      this.triangle(at(...a), at(...c), at(...d), cell, [shades[0], shades[2], shades[3]]);
+    };
+    const side = [dark, dark, light, light];
+    quad([-1, -1, 1], [1, -1, 1], [1, 1, 1], [-1, 1, 1], side);
+    quad([1, -1, -1], [-1, -1, -1], [-1, 1, -1], [1, 1, -1], side);
+    quad([1, -1, 1], [1, -1, -1], [1, 1, -1], [1, 1, 1], side);
+    quad([-1, -1, -1], [-1, -1, 1], [-1, 1, 1], [-1, 1, -1], side);
+    quad([-1, 1, 1], [1, 1, 1], [1, 1, -1], [-1, 1, -1], [light, light, light, light]);
+    quad([-1, -1, -1], [1, -1, -1], [1, -1, 1], [-1, -1, 1], [dark, dark, dark, dark]);
+    return this;
+  }
+
+  /** Добавить готовый меш набора: сдвиг, поворот вокруг вертикали, общий масштаб. */
+  add(mesh, { at = [0, 0, 0], turn = 0, scale = 1 } = {}) {
+    const matrix = compose(at, around([0, 1, 0], turn), [scale, scale, scale]);
+    const rotation = compose([0, 0, 0], around([0, 1, 0], turn));
+    const base = this.position.length / 3;
+    for (let i = 0; i < mesh.position.length; i += 3) {
+      this.position.push(...transformPoint(matrix, mesh.position.slice(i, i + 3)));
+      this.normal.push(...transformVector(rotation, mesh.normal.slice(i, i + 3)));
+    }
+    this.uv.push(...mesh.uv);
+    for (const i of mesh.index) this.index.push(base + i);
+    return this;
+  }
+}
+
+function around(axis, angle) {
+  return [...axis.map((v) => v * Math.sin(angle / 2)), Math.cos(angle / 2)];
 }
 
 const LEAF = [1, 2];
