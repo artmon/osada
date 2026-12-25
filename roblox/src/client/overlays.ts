@@ -16,7 +16,7 @@ const PARKED = new CFrame(0, -600, 0);
 const FLAT = CFrame.Angles(0, 0, math.pi / 2);
 
 const COLORS = {
-	ring: Color3.fromRGB(120, 255, 130),
+	ring: Color3.fromRGB(150, 255, 120),
 	barBack: Color3.fromRGB(20, 16, 12),
 	hpHigh: Color3.fromRGB(96, 214, 84),
 	hpMid: Color3.fromRGB(232, 190, 60),
@@ -109,7 +109,7 @@ export class Overlays {
 				COLORS.ring,
 				Enum.PartType.Cylinder,
 			);
-			ring.Material = Enum.Material.Neon;
+			// Матовое, а не Neon: на светлой траве свечение расплывалось и прятало юнитов.
 			ring.Transparency = 0.35;
 			this.rings.push(ring);
 		}

@@ -46,6 +46,64 @@
       "$properties": {
         "ScreenOrientation": "LandscapeSensor"
       }
+    },
+    "Lighting": {
+      "$className": "Lighting",
+      "$properties": {
+        "GlobalShadows": true,
+        "Technology": "ShadowMap",
+        "ClockTime": 15.2,
+        "GeographicLatitude": 35,
+        "Brightness": 2.6,
+        "Ambient": [
+          0.38,
+          0.41,
+          0.5
+        ],
+        "OutdoorAmbient": [
+          0.52,
+          0.56,
+          0.67
+        ],
+        "ShadowSoftness": 0.25,
+        "EnvironmentDiffuseScale": 0.5,
+        "EnvironmentSpecularScale": 0.1
+      },
+      "ColorCorrection": {
+        "$className": "ColorCorrectionEffect",
+        "$properties": {
+          "Saturation": 0.06,
+          "Contrast": 0.06,
+          "TintColor": [
+            1,
+            0.98,
+            0.94
+          ]
+        }
+      },
+      "Atmosphere": {
+        "$className": "Atmosphere",
+        "$properties": {
+          "Density": 0.24,
+          "Haze": 1.2,
+          "Color": [
+            0.78,
+            0.86,
+            0.94
+          ]
+        }
+      }
+    },
+    "MaterialService": {
+      "$className": "MaterialService",
+      "OsadaGround": {
+        "$className": "MaterialVariant",
+        "$properties": {
+          "BaseMaterial": "Ground",
+          "ColorMap": "rbxassetid://100556959132680",
+          "StudsPerTile": 28
+        }
+      }
     }
   }
 }

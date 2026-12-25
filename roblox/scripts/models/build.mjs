@@ -2,13 +2,16 @@
 // Запуск: node scripts/models/build.mjs
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { boundsOf, readGltf, readPrimitive, writeGlb } from './gltf.mjs';
 import { compose } from './math.mjs';
 import { repaint, TEAM_CELL } from './palette.mjs';
 import { decodePng, render } from './preview.mjs';
 import { buildRig } from './rig.mjs';
+import { ownShapes } from './shapes.mjs';
+import { groundTexture } from './ground.mjs';
 
-const ROOT = new URL('../..', import.meta.url).pathname;
+const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const SRC = join(ROOT, 'assets-src');
 const OUT = join(ROOT, 'assets-build');
 mkdirSync(OUT, { recursive: true });
@@ -45,6 +48,8 @@ const KNIGHT = {
 const CLIPS = { idle: ['Idle', 8], walk: ['Walking_A', 16], attack: ['1H_Melee_Attack_Slice_Diagonal', 20], attack2: ['1H_Melee_Attack_Chop', 20], death: ['Death_A', 14] };
 
 const WORLD = ['building_castle_blue', 'building_barracks_blue', 'building_tower_A_blue', 'wall_straight', 'tree_single_A', 'tree_single_B', 'trees_A_medium', 'trees_B_medium', 'rock_single_C', 'hills_A_trees', 'mountain_A_grass_trees', 'flag_blue'];
+/** Второй набор (R8.1): детали местности. Текстура та же, что у `WORLD`. */
+const DECOR = ['waterlily_A', 'waterlily_B', 'waterplant_A', 'rock_single_A', 'rock_single_E'];
 
 function buildKnight() {
   const doc = readGltf(join(SRC, 'adventurers/Knight.glb'));
@@ -69,7 +74,7 @@ function buildKnight() {
     }
     row++;
   }
-  writeFileSync(join(OUT, 'knight-preview.png'), render(items, { width: 1500, height: 1500, center: [0, -5, 0], scale: 92, yaw: Math.PI + 0.6, pitch: 0.45 }));
+  writeFileSync(join(OUT, 'knight-preview.png'), render(items, { width: 1500, height: 1500, center: [0, -4.8, 0], scale: 88, yaw: Math.PI + 0.6, pitch: 0.45 }));
   writeFileSync(join(OUT, 'knight-poses.json'), JSON.stringify({ parts: rig.parts.map(({ name, size, center }) => ({ name, size, center })), rest: rig.rest, clips }));
   for (const p of rig.parts) console.log('knight', p.name, 'tri', p.index.length / 3, 'size', p.size.map((v) => v.toFixed(3)).join(' '));
 }
@@ -78,33 +83,42 @@ function multiplyOffset(offset, pose) {
   return compose(pose.p.map((v, i) => v + offset[i]), pose.q);
 }
 
+/** Меши файла набора. Свой сдвиг или поворот узла не поддержан: деталь молча встала бы не на место. */
+function readModels(name) {
+  const doc = readGltf(join(SRC, 'hexagon', `${name}.gltf`));
+  return doc.json.nodes.filter((node) => node.mesh !== undefined).map((node) => {
+    if (node.translation || node.rotation || node.scale || node.matrix) throw new Error(`${name}: у узла ${node.name} своя трансформация`);
+    return { ...readPrimitive(doc, node.mesh), name: node.name };
+  });
+}
+
 function buildWorld() {
-  const png = readFileSync(join(SRC, 'hexagon/hexagons_medieval.png'));
-  const source = decodePng(png);
+  const source = decodePng(readFileSync(join(SRC, 'hexagon/hexagons_medieval.png')));
   const skins = {};
   for (const [team, stops] of Object.entries(TEAM)) {
     skins[team] = repaint(source, { ...NATURE, ...Object.fromEntries(BUILDING_TEAM_CELLS.map((cell) => [cell, stops])) });
     writeFileSync(join(OUT, `world-${team}.png`), skins[team]);
   }
-  const texture = decodePng(skins.blue);
-  const meshes = [];
-  const items = [];
-  let x = 0;
-  for (const name of WORLD) {
-    const doc = readGltf(join(SRC, 'hexagon', `${name}.gltf`));
-    doc.json.nodes.forEach((node) => {
-      if (node.mesh === undefined) return;
-      const mesh = readPrimitive(doc, node.mesh);
-      const { min, max } = boundsOf(mesh.position);
-      meshes.push({ ...mesh, name: node.name, translation: [x, 0, 0] });
-      items.push({ mesh, texture, matrix: compose([x, 0, 0]) });
-      console.log('world', node.name, 'tri', mesh.index.length / 3, 'min', min.map((v) => v.toFixed(3)).join(' '), 'max', max.map((v) => v.toFixed(3)).join(' '), node.translation ?? '');
-    });
-    x += 3;
+  const own = Object.entries(ownShapes()).map(([name, shape]) => ({ ...shape, name }));
+  writeSet('world', WORLD.map(readModels), skins.blue, 52);
+  writeSet('decor', [...DECOR.map(readModels), ...own.map((mesh) => [mesh])], skins.blue, 105, 1.4);
+}
+
+/** GLB и превью набора: модели в ряд, части одной модели — на одном месте. */
+function writeSet(file, models, skin, scale, step = 3) {
+  const texture = decodePng(skin);
+  const placed = models.flatMap((parts, i) => parts.map((mesh) => ({ ...mesh, translation: [i * step, 0, 0] })));
+  for (const mesh of placed) {
+    const { min, max } = boundsOf(mesh.position);
+    const text = (values) => values.map((v) => v.toFixed(3)).join(' ');
+    // После импорта модель развёрнута на 180° вокруг Y: центр меша — (−x, y, −z).
+    console.log(file, mesh.name, 'tri', mesh.index.length / 3, 'size', text(max.map((v, i) => v - min[i])), 'center', text(max.map((v, i) => (v + min[i]) / 2)));
   }
-  writeFileSync(join(OUT, 'world.glb'), writeGlb(meshes, skins.blue));
-  writeFileSync(join(OUT, 'world-preview.png'), render(items, { width: 1900, height: 420, center: [x / 2 - 1.5, 1, 0], scale: 52, yaw: 0, pitch: 0.6 }));
+  writeFileSync(join(OUT, `${file}.glb`), writeGlb(placed, skin));
+  const items = placed.map((mesh) => ({ mesh, texture, matrix: compose(mesh.translation) }));
+  writeFileSync(join(OUT, `${file}-preview.png`), render(items, { width: 1900, height: 420, center: [((models.length - 1) * step) / 2, 0.5, 0], scale, yaw: 0, pitch: 0.6 }));
 }
 
 buildKnight();
 buildWorld();
+writeFileSync(join(OUT, 'ground.png'), groundTexture());

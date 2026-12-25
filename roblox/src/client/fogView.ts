@@ -4,7 +4,7 @@
 import { FOG_STATE, fogStateAt, type FogGrid } from "game/fog";
 import { VIEW } from "../shared/cameraMath";
 import { makePart, PALETTE } from "./parts";
-import { FOG_PLATE_COLS, FOG_PLATE_ROWS, FOG_PLATE_TILES, type Terrain } from "./terrain";
+import { FOG_PLATE_COLS, FOG_PLATE_ROWS, FOG_PLATE_TILES, type TerrainView } from "./terrain";
 
 const PLATE_Y = 0.55;
 /** Прозрачность плиты по состоянию: не разведано / разведано / видимо. */
@@ -17,7 +17,7 @@ export class FogView {
 
 	constructor(
 		parent: Instance,
-		private terrain: Terrain,
+		private terrain: TerrainView,
 	) {
 		const folder = new Instance("Folder");
 		folder.Name = "Fog";
@@ -65,11 +65,7 @@ export class FogView {
 		if (this.states[index] === state) return false;
 		this.states[index] = state;
 		this.plates[index].Transparency = TRANSPARENCY[state];
-		const scenery = this.terrain.sceneryByPlate.get(index);
-		if (scenery !== undefined) {
-			const hidden = state === FOG_STATE.Unknown ? 1 : 0;
-			for (const part of scenery) part.Transparency = hidden;
-		}
+		this.terrain.setPlateHidden(index, state === FOG_STATE.Unknown);
 		return true;
 	}
 }

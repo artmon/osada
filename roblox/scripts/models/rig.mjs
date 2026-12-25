@@ -129,7 +129,7 @@ export function buildRig(doc, spec) {
     if (animation === undefined) throw new Error(`нет анимации ${name}`);
     const channels = animation.channels.map((c) => {
       const sampler = animation.samplers[c.sampler];
-      if (sampler.interpolation === 'CUBICSPLINE') throw new Error(`${name}: CUBICSPLINE не поддержан`);
+      if ((sampler.interpolation ?? 'LINEAR') !== 'LINEAR') throw new Error(`${name}: ${sampler.interpolation} не поддержан`);
       return { node: c.target.node, path: c.target.path, times: readAccessor(doc, sampler.input), values: readAccessor(doc, sampler.output) };
     });
     const duration = Math.max(...channels.map((c) => c.times[c.times.length - 1]));

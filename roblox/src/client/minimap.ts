@@ -97,7 +97,7 @@ export class Minimap {
 		this.buildingsLayer.BackgroundTransparency = 1;
 		this.buildingsLayer.ZIndex = 3;
 
-		const fogLayer = makeFrame(area, new UDim2(1, 0, 1, 0), new UDim2(0, 0, 0, 0), PALETTE.fog);
+		const fogLayer = makeFrame(area, new UDim2(1, 0, 1, 0), new UDim2(0, 0, 0, 0), PALETTE.fogOnMap);
 		fogLayer.BackgroundTransparency = 1;
 		fogLayer.ZIndex = 4;
 		for (let row = 0; row < FOG_ROWS; row++) {
@@ -106,7 +106,7 @@ export class Minimap {
 					fogLayer,
 					new UDim2(1 / FOG_COLS, 1, 1 / FOG_ROWS, 1),
 					new UDim2(col / FOG_COLS, 0, row / FOG_ROWS, 0),
-					PALETTE.fog,
+					PALETTE.fogOnMap,
 				);
 				this.fogCells.push(cell);
 				this.fogStates.push(-1);

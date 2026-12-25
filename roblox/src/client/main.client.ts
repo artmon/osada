@@ -38,7 +38,7 @@ import { Screens } from "./screens";
 import { hudMetrics, TOUCH, viewShiftFraction, type HudMetrics } from "../shared/touchModel";
 import { TouchController } from "./touch";
 import { TouchBar } from "./touchBar";
-import { buildTerrain } from "./terrain";
+import { TerrainView } from "./terrain";
 
 const LocalizationService = game.GetService("LocalizationService");
 const Players = game.GetService("Players");
@@ -61,7 +61,7 @@ worldFolder.Name = "OsadaWorld";
 worldFolder.Parent = Workspace;
 
 const map = createMap();
-const terrain = buildTerrain(worldFolder);
+const terrain = new TerrainView(worldFolder);
 const fogView = new FogView(worldFolder, terrain);
 // До начала партии вся карта под туманом: за меню не видно ни леса, ни жил.
 fogView.apply(createFogGrid(map, "player"));
@@ -598,6 +598,7 @@ RunService.RenderStepped.Connect((dt) => {
 			dropStaleUnits(current, now);
 			recomputeFog(buildFogSource(current, map), grid);
 			fogView.apply(grid);
+			terrain.update(current);
 			minimap.updateSlow(current, grid);
 			if (current.outcome === OUTCOME_CODE.playing && enemyNearCastle(current)) sound.play("alert", now);
 		}
