@@ -453,17 +453,18 @@ export function buildUnits(src) {
             chain(shift(0.12 * fall, -0.12 * fall, 0.42 * fall), turnAt([0, WHEEL.r, WHEEL.front], [0, 1, 0], 0.5 * fall), turnAt([0, WHEEL.r, WHEEL.front], [0, 0, 1], 0.12 * fall), front),
             chain(shift(-0.14 * fall, -0.12 * fall, -0.36 * fall), turnAt([0, WHEEL.r, WHEEL.back], [0, 1, 0], -0.6 * fall), turnAt([0, WHEEL.r, WHEEL.back], [0, 0, 1], -0.2 * fall), back),
             chain(collapse, turnAt(HINGE, [1, 0, 0], 0.9 * Math.sin(Math.PI * clamp01(t / 0.7)) - 0.12 * fall), arm),
-            chain(shift(0.5 * fall, -0.42 * fall, -0.35 * fall), stone),
+            chain(shift(0.5 * fall, -0.79 * fall, -0.35 * fall), stone),
           ];
         },
       },
     },
   };
 
-  // Упавшие ложатся на землю: конь и всадник — порознь, остальные — целиком.
+  // Упавшие ложатся на землю: конь и всадник, катапульта и её камень — порознь, остальные — целиком.
+  const splitAt = { cavalry: 6, siege: 4 };
   for (const [unit, { parts, clips }] of Object.entries(units)) {
     const all = parts.map((_, i) => i);
-    const groups = unit === 'cavalry' ? [all.slice(0, 6), all.slice(6)] : [all];
+    const groups = unit in splitAt ? [all.slice(0, splitAt[unit]), all.slice(splitAt[unit])] : [all];
     const { at } = clips.death;
     clips.death.at = (t) => settle(at(t), parts.map((p) => meshes[p.mesh]), groups);
   }

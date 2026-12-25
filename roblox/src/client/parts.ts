@@ -24,8 +24,9 @@ export const PALETTE = {
 	hood: Color3.fromRGB(70, 110, 60),
 	helmet: Color3.fromRGB(230, 196, 70),
 	horse: Color3.fromRGB(110, 76, 50),
-	/** Туман: плиты в мире темнеют под светом, поэтому тон на миникарте свой. */
-	fog: Color3.fromRGB(42, 52, 74),
+	/** Туман: картинка в мире, запасные плиты (темнеют под светом) и миникарта. */
+	fogMist: Color3.fromRGB(50, 64, 98),
+	fogPlate: Color3.fromRGB(42, 52, 74),
 	fogOnMap: Color3.fromRGB(24, 34, 56),
 	/** «Свой» всегда синий, соперник — красный. */
 	own: Color3.fromRGB(58, 110, 220),

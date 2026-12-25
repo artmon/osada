@@ -244,6 +244,14 @@ describe('плавность', () => {
   });
 });
 
+it('камень разбитой катапульты скатывается на землю, а не висит в воздухе', () => {
+  expect(placeAt('siege', 'death', 'siegeStone', 0).y).toBeGreaterThan(0.9);
+  const lying = placeAt('siege', 'death', 'siegeStone', 1).y;
+  // Радиус камня 0,18 м: центр лежит чуть ниже этой высоты.
+  expect(lying).toBeGreaterThan(0.05);
+  expect(lying).toBeLessThan(0.2);
+});
+
 describe('размеры и экран', () => {
   it('люди чуть ниже клетки, всадник выше пехоты, катапульта ниже', () => {
     expect(unitHeight('infantry')).toBeLessThan(VIEW.studsPerTile);

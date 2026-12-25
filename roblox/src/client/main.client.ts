@@ -65,9 +65,8 @@ worldFolder.Parent = Workspace;
 const map = createMap();
 const library = new ModelLibrary();
 const terrain = new TerrainView(worldFolder, library);
-const fogView = new FogView(worldFolder, terrain);
 // До начала партии вся карта под туманом: за меню не видно ни леса, ни жил.
-fogView.apply(createFogGrid(map, "player"));
+const fogView = new FogView(worldFolder, terrain);
 const entities = new EntityView(worldFolder);
 const buildings = new BuildingView(worldFolder, library);
 const sound = new SoundBoard();
@@ -592,6 +591,8 @@ RunService.RenderStepped.Connect((dt) => {
 		input.update();
 		touchInput.update();
 		overlays.update(current, selection, now, dt);
+		fogView.update(dt);
+		terrain.animate(dt);
 		if (current === undefined || grid === undefined) return;
 
 		// Эффекты читают состояние юнитов до того, как отрисовка заберёт очередь погибших.

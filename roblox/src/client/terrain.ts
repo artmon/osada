@@ -1,10 +1,11 @@
 // Местность (спека `roblox-grafika.md` §5): земля и вода — `ground.ts`, лес, декор, жилы, мосты и
 // край карты — модели. Что где стоит, решает `shared/scenery.ts`; здесь только создание деталей
-// и их видимость: предмет прячется под неразведанной плитой тумана и под постройкой.
+// и их видимость: предмет прячется в неразведанной клетке и под постройкой.
 
 import { MAP_LAYOUT, WORLD } from "game/constants";
 import { MAP_STUDS, VIEW } from "../shared/cameraMath";
 import type { ClientStore } from "../shared/clientState";
+import { FOG_VIEW } from "../shared/fogModel";
 import type { SceneryModel } from "../shared/models";
 import { WORLD_TEXTURES } from "../shared/models";
 import { VEIN_CODE, veinCode } from "../shared/protocol";
@@ -15,11 +16,6 @@ import { makePart, PALETTE } from "./parts";
 
 const S = VIEW.studsPerTile;
 const LOG = "[Osada]";
-
-/** Плита тумана накрывает 2×2 клетки; декор привязан к плите, чтобы прятаться вместе с ней. */
-export const FOG_PLATE_TILES = 2;
-export const FOG_PLATE_COLS = WORLD.cols / FOG_PLATE_TILES;
-export const FOG_PLATE_ROWS = WORLD.rows / FOG_PLATE_TILES;
 
 /** Сколько предметов создаётся за кадр при загрузке. */
 const PROPS_PER_FRAME = 160;
@@ -40,10 +36,6 @@ function cellIndex(col: number, row: number): number {
 	return row * WORLD.cols + col;
 }
 
-function plateIndexOfTile(col: number, row: number): number {
-	return math.floor(row / FOG_PLATE_TILES) * FOG_PLATE_COLS + math.floor(col / FOG_PLATE_TILES);
-}
-
 interface VeinView {
 	cell: number;
 	flag: BasePart[];
@@ -55,8 +47,10 @@ export class TerrainView {
 	private folder: Folder;
 	/** Предметы по клеткам карты. */
 	private props = new Map<number, BasePart[]>();
-	/** Плиты тумана, под которыми декор виден. */
+	/** Разведанные клетки: декор на них виден. */
 	private explored = new Set<number>();
+	/** Клетки, где декор ещё проявляется: насколько он уже виден, 0…1. */
+	private appearing = new Map<number, number>();
 	/** Клетки под постройками: декор на них спрятан. */
 	private covered = new Set<number>();
 	private veins: VeinView[] = [];
@@ -87,18 +81,35 @@ export class TerrainView {
 		});
 	}
 
-	/** Туман сообщает, разведана ли плита. */
-	setPlateHidden(index: number, hidden: boolean): void {
-		if (this.explored.has(index) !== hidden) return;
-		if (hidden) this.explored.delete(index);
-		else this.explored.add(index);
-		const plateCol = index % FOG_PLATE_COLS;
-		const plateRow = math.floor(index / FOG_PLATE_COLS);
-		for (let dr = 0; dr < FOG_PLATE_TILES; dr++) {
-			for (let dc = 0; dc < FOG_PLATE_TILES; dc++) {
-				this.refreshCell(cellIndex(plateCol * FOG_PLATE_TILES + dc, plateRow * FOG_PLATE_TILES + dr));
-			}
+	/** Клетка разведана: её декор плавно проявляется вместе с уходящим туманом. */
+	reveal(cell: number): void {
+		if (this.explored.has(cell)) return;
+		this.explored.add(cell);
+		this.appearing.set(cell, 0);
+	}
+
+	/** Новая партия: снова ничего не разведано. */
+	hideAll(): void {
+		const cells = this.explored;
+		this.explored = new Set<number>();
+		this.appearing.clear();
+		for (const cell of cells) this.refreshCell(cell);
+	}
+
+	/** Каждый кадр: проявить декор недавно разведанных клеток. */
+	animate(dt: number): void {
+		if (this.appearing.isEmpty()) return;
+		const done: number[] = [];
+		for (const [cell, before] of this.appearing) {
+			const shown = before + dt / FOG_VIEW.fadeSec;
+			if (shown >= 1) done.push(cell);
+			else this.appearing.set(cell, shown);
 		}
+		for (const cell of done) {
+			this.appearing.delete(cell);
+			this.refreshCell(cell);
+		}
+		for (const [cell] of this.appearing) this.refreshCell(cell);
 	}
 
 	/** Спрятать декор под постройками и переставить флажки жил. */
@@ -130,15 +141,19 @@ export class TerrainView {
 	}
 
 	private refreshCell(cell: number): void {
-		const col = cell % WORLD.cols;
-		const row = math.floor(cell / WORLD.cols);
-		const visible = this.explored.has(plateIndexOfTile(col, row)) && !this.covered.has(cell);
+		const shown = this.shownShare(cell);
 		const parts = this.props.get(cell);
-		if (parts !== undefined) for (const part of parts) setVisible(part, visible);
+		if (parts !== undefined) for (const part of parts) setShown(part, shown);
 		for (const vein of this.veins) {
 			if (vein.cell !== cell) continue;
-			for (const part of vein.flag) setVisible(part, visible && vein.code !== VEIN_CODE.neutral);
+			for (const part of vein.flag) setShown(part, vein.code !== VEIN_CODE.neutral ? shown : 0);
 		}
+	}
+
+	/** Насколько виден декор клетки: 0…1. */
+	private shownShare(cell: number): number {
+		if (!this.explored.has(cell) || this.covered.has(cell)) return 0;
+		return this.appearing.get(cell) ?? 1;
 	}
 
 	private addToCell(col: number, row: number, parts: BasePart[]): void {
@@ -148,10 +163,10 @@ export class TerrainView {
 			list = [];
 			this.props.set(cell, list);
 		}
-		const visible = this.explored.has(plateIndexOfTile(col, row)) && !this.covered.has(cell);
+		const shown = this.shownShare(cell);
 		for (const part of parts) {
 			list.push(part);
-			setVisible(part, visible);
+			setShown(part, shown);
 			part.Parent = this.folder;
 		}
 	}
@@ -210,7 +225,7 @@ export class TerrainView {
 				? [mesh]
 				: [makePart(this.folder, new Vector3(0.3, 3.4, 0.3), new Vector3(flagX, 1.7, flagZ), PALETTE.own)];
 		for (const part of flag) {
-			setVisible(part, false);
+			setShown(part, 0);
 			part.Parent = this.folder;
 		}
 		this.veins.push({ cell: cellIndex(col, row), flag, code: VEIN_CODE.neutral });
@@ -234,7 +249,7 @@ export class TerrainView {
 			);
 			plank.CastShadow = true;
 		}
-		// Перила выше плит тумана: каждый пролёт прячется вместе со своей клеткой.
+		// Перила выше тумана: каждый пролёт прячется вместе со своей клеткой.
 		for (const side of [-1, 1]) {
 			const z = centerZ + side * (depth / 2 - 0.3);
 			const railRow = side < 0 ? row : row + rows - 1;
@@ -301,10 +316,10 @@ function uniform(scale: number): Vector3 {
 	return new Vector3(scale, scale, scale);
 }
 
-function setVisible(part: BasePart, visible: boolean): void {
-	part.Transparency = visible ? 0 : 1;
+function setShown(part: BasePart, share: number): void {
+	part.Transparency = 1 - share;
 	const glint = part.FindFirstChildOfClass("ParticleEmitter");
-	if (glint !== undefined) glint.Enabled = visible;
+	if (glint !== undefined) glint.Enabled = share > 0;
 }
 
 /** Редкие искорки на самородках. */
