@@ -303,6 +303,7 @@ function buildHud(touch: boolean): void {
 	if (camera !== undefined) screens.layout(camera.ViewportSize.Y, uiScale());
 	input.setTouchScheme(touch);
 	cameraController.setTouchScheme(touch);
+	entities.setShadows(!touch);
 	hudDirty = true;
 	// Туман и постройки на новой миникарте появятся со следующим пересчётом тумана.
 	fogTimerSec = 0;
@@ -454,6 +455,7 @@ remotes.state.OnClientEvent.Connect((...args: unknown[]) => {
 		cameraController.setFlipped(viewFlipped);
 		minimap.setFlipped(viewFlipped);
 		buildings.setFlipped(viewFlipped);
+		entities.setFlipped(viewFlipped);
 		overlays.setFlipped(viewFlipped);
 		fog = createFogGrid(map, owner);
 		fogTimerSec = 0;

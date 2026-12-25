@@ -51,3 +51,27 @@ export function quaternionOf(m) {
   else q = [m02 + m20, m12 + m21, 1 + m22 - m00 - m11, m10 - m01];
   return normalize(q);
 }
+
+/** Поворот вокруг оси на угол, кватернион. */
+export function around(axis, angle) {
+  return [...axis.map((v) => v * Math.sin(angle / 2)), Math.cos(angle / 2)];
+}
+
+/** Матрица поворота вокруг оси `axis`, проходящей через точку `point`. */
+export function turnAt(point, axis, angle) {
+  return multiply(compose(point, around(axis, angle)), compose(point.map((v) => -v)));
+}
+
+/** Кратчайший поворот направления `from` в направление `to` вокруг точки `point`. */
+export function swingAt(point, from, to) {
+  const [a, b] = [normalize(from), normalize(to)];
+  const axis = [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  const size = Math.hypot(...axis);
+  if (size < 1e-6) return compose();
+  return turnAt(point, normalize(axis), Math.atan2(size, a[0] * b[0] + a[1] * b[1] + a[2] * b[2]));
+}
+
+/** Матрица, у которой оси X, Y, Z смотрят в заданные стороны (ортогональные), а начало — в точке. */
+export function basis(point, x, y, z) {
+  return [...x, 0, ...y, 0, ...z, 0, ...point, 1];
+}

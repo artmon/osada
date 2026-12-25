@@ -2,6 +2,8 @@
 // `roblox/scripts/models/build.mjs`; заменить модель — поменять ID и размеры здесь.
 // Пустой ID — вместо модели рисуется запасной вид из примитивов.
 
+import type { UnitMesh } from './unitPoses';
+
 export type SceneryModel =
   | 'treeFir'
   | 'treeOval'
@@ -162,4 +164,58 @@ export const WORLD_TEXTURES = {
   /** Закопчённая палитра горящих построек. */
   ownBurnt: '130597979201940',
   enemyBurnt: '76663075436121',
+} as const;
+
+export interface UnitMeshSpec {
+  meshId: string;
+  /** Тень дают только крупные детали: от рук и оружия её не видно, а стоит она столько же. */
+  shadow: boolean;
+}
+
+/** Меши юнитов (спека §4.1); из каких собран юнит и как движется — `unitPoses.ts`. */
+export const UNIT_MESHES: Record<UnitMesh, UnitMeshSpec> = {
+  knightBody: { meshId: '125706754434974', shadow: true },
+  knightHead: { meshId: '80500637259939', shadow: true },
+  knightArmUpL: { meshId: '75700131171622', shadow: false },
+  knightArmLowL: { meshId: '119612912844576', shadow: false },
+  knightArmUpR: { meshId: '81626935160518', shadow: false },
+  knightArmLowR: { meshId: '116013949789428', shadow: false },
+  knightLegL: { meshId: '93815377153015', shadow: false },
+  knightLegR: { meshId: '106544901338800', shadow: false },
+  sword: { meshId: '95010953292574', shadow: false },
+  shield: { meshId: '139775868452688', shadow: true },
+  archerBody: { meshId: '72841404325088', shadow: true },
+  archerHead: { meshId: '72043248107459', shadow: true },
+  archerArmUpL: { meshId: '112140888797263', shadow: false },
+  archerArmLowL: { meshId: '118926150742750', shadow: false },
+  archerArmUpR: { meshId: '77613198453624', shadow: false },
+  archerArmLowR: { meshId: '121051424220019', shadow: false },
+  archerLegL: { meshId: '117610126948311', shadow: false },
+  archerLegR: { meshId: '122529531344352', shadow: false },
+  bow: { meshId: '82765822242240', shadow: false },
+  arrow: { meshId: '117357215969184', shadow: false },
+  builderBody: { meshId: '111109886260835', shadow: true },
+  builderHead: { meshId: '119425876407729', shadow: true },
+  builderArmUpL: { meshId: '128376535475694', shadow: false },
+  builderArmLowL: { meshId: '125376659098676', shadow: false },
+  builderArmUpR: { meshId: '121919590417845', shadow: false },
+  builderArmLowR: { meshId: '119813041998879', shadow: false },
+  builderLegL: { meshId: '113938873968081', shadow: false },
+  builderLegR: { meshId: '75839480568048', shadow: false },
+  hammer: { meshId: '130387677398503', shadow: false },
+  horseBody: { meshId: '135260710962890', shadow: true },
+  horseHead: { meshId: '131942717613358', shadow: true },
+  horseLeg: { meshId: '103638686755777', shadow: false },
+  riderBody: { meshId: '109347125454131', shadow: true },
+  riderArm: { meshId: '107775320301876', shadow: false },
+  siegeFrame: { meshId: '80055783233281', shadow: true },
+  siegeAxle: { meshId: '89653151109589', shadow: true },
+  siegeArm: { meshId: '139079078120882', shadow: true },
+  siegeStone: { meshId: '78905854184124', shadow: false },
+};
+
+/** Общая палитра юнитов: свой — синий, соперник — красный. */
+export const UNIT_TEXTURES = {
+  own: '101796533657703',
+  enemy: '118467856455253',
 } as const;

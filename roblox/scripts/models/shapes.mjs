@@ -1,5 +1,5 @@
 // Свои low-poly детали в палитре KayKit: то, чего нет в наборе (кусты, цветы, золотая жила).
-import { compose, normalize, transformPoint, transformVector } from './math.mjs';
+import { around, compose, normalize, transformPoint, transformVector } from './math.mjs';
 import { PALETTE_COLS, PALETTE_ROWS } from './palette.mjs';
 
 /** Повторяемый «случай»: модель должна собираться одинаковой при каждом запуске. */
@@ -97,6 +97,35 @@ export class Shape {
     return this;
   }
 
+  /**
+   * Округлое тело вдоль ломаной в плоскости YZ: `rings` — [{ at: [y, z], r: [полуширина X, полувысота] }].
+   * `x` — сдвиг вбок, `sides` — сколько граней; концы закрыты.
+   */
+  loft(rings, cell, { x = 0, sides = 8, light = 0.1, dark = 0.8 } = {}) {
+    const circles = rings.map(({ at, r }, i) => {
+      const [a, b] = [rings[Math.max(0, i - 1)].at, rings[Math.min(rings.length - 1, i + 1)].at];
+      const along = normalize([0, b[0] - a[0], b[1] - a[1]]);
+      const up = [0, along[2], -along[1]];
+      return Array.from({ length: sides }, (_, k) => {
+        const angle = ((k + 0.5) / sides) * Math.PI * 2;
+        const [c, s] = [Math.cos(angle), Math.sin(angle)];
+        return { p: [x + c * r[0], at[0] + up[1] * s * r[1], at[1] + up[2] * s * r[1]], shade: light + (dark - light) * (0.5 - (up[1] * s) / 2) };
+      });
+    });
+    const face = (a, b, c) => this.triangle(a.p, c.p, b.p, cell, [a.shade, c.shade, b.shade]);
+    for (let i = 0; i + 1 < circles.length; i++) {
+      for (let k = 0; k < sides; k++) {
+        const n = (k + 1) % sides;
+        face(circles[i][k], circles[i + 1][n], circles[i][n]);
+        face(circles[i][k], circles[i + 1][k], circles[i + 1][n]);
+      }
+    }
+    for (const [ring, order] of [[circles[0], 1], [circles[circles.length - 1], -1]]) {
+      for (let k = 1; k + 1 < sides; k++) (order > 0 ? face(ring[0], ring[k], ring[k + 1]) : face(ring[0], ring[k + 1], ring[k]));
+    }
+    return this;
+  }
+
   /** Добавить готовый меш набора: сдвиг, поворот вокруг вертикали, общий масштаб. */
   add(mesh, { at = [0, 0, 0], turn = 0, scale = 1 } = {}) {
     const matrix = compose(at, around([0, 1, 0], turn), [scale, scale, scale]);
@@ -110,10 +139,6 @@ export class Shape {
     for (const i of mesh.index) this.index.push(base + i);
     return this;
   }
-}
-
-function around(axis, angle) {
-  return [...axis.map((v) => v * Math.sin(angle / 2)), Math.cos(angle / 2)];
 }
 
 const LEAF = [1, 2];

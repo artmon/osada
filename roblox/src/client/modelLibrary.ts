@@ -1,7 +1,7 @@
 // Загрузка мешей по ID (спека `roblox-grafika.md` §3.1): каждый меш создаётся один раз, дальше
 // клонируется. Меш не загрузился — `create` вернёт undefined, и рисуется запасной вид.
 
-import { BUILDING_ORDER, MODELS, SCENERY_ORDER, WORLD_TEXTURES, type ModelName } from "../shared/models";
+import { BUILDING_MODELS, BUILDING_ORDER, MODELS, SCENERY_ORDER, WORLD_TEXTURES, type BuildingModel, type ModelName } from "../shared/models";
 
 const AssetService = game.GetService("AssetService");
 const ContentProvider = game.GetService("ContentProvider");
@@ -15,23 +15,40 @@ interface MeshFactory {
 	CreateMeshPartAsync(this: MeshFactory, content: Content, options: object): MeshPart;
 }
 
+/** Меш по ID: закреплённая деталь без столкновений, готовая к клонированию. Ошибку бросает наружу. */
+export function loadMeshPartAsync(name: string, meshId: string, textureId: string, shadow: boolean): MeshPart {
+	const part = (AssetService as unknown as MeshFactory).CreateMeshPartAsync(
+		Content.fromUri(`rbxassetid://${meshId}`),
+		{ CollisionFidelity: Enum.CollisionFidelity.Box },
+	);
+	part.Name = name;
+	part.Anchored = true;
+	part.CanCollide = false;
+	part.CanTouch = false;
+	part.CanQuery = false;
+	part.CastShadow = shadow;
+	part.Material = Enum.Material.SmoothPlastic;
+	part.Color = new Color3(1, 1, 1);
+	part.TextureID = `rbxassetid://${textureId}`;
+	return part;
+}
+
+/** Картинки, которые понадобятся внезапно: без предзагрузки модель мигала бы белым. */
+export function preloadTextures(ids: readonly string[]): void {
+	const [ok, problem] = pcall(() => ContentProvider.PreloadAsync(ids.map((id) => `rbxassetid://${id}`)));
+	if (!ok) warn(`${LOG} палитры не загрузились заранее: ${tostring(problem)}`);
+}
+
 export class ModelLibrary {
 	/** Загрузка закончилась (или вышло время): кого нет, того рисует запасной вид. */
 	ready = false;
-	/** Растёт, когда набор готов и с каждым мешем, опоздавшим к этому: пора перерисовать стоящее. */
+	/** Растёт, когда набор готов и с каждым опоздавшим мешем построек: пора перерисовать стоящее. */
 	version = 0;
 	private templates = new Map<ModelName, MeshPart>();
 
 	constructor() {
 		task.spawn(() => this.loadAsync());
-		// Вторая палитра и копоть нужны внезапно: без предзагрузки постройка мигала бы белым.
-		task.spawn(() => {
-			const textures = [WORLD_TEXTURES.enemy, WORLD_TEXTURES.ownBurnt, WORLD_TEXTURES.enemyBurnt];
-			const [ok, problem] = pcall(() =>
-				ContentProvider.PreloadAsync(textures.map((id) => `rbxassetid://${id}`)),
-			);
-			if (!ok) warn(`${LOG} палитры не загрузились заранее: ${tostring(problem)}`);
-		});
+		task.spawn(() => preloadTextures([WORLD_TEXTURES.enemy, WORLD_TEXTURES.ownBurnt, WORLD_TEXTURES.enemyBurnt]));
 	}
 
 	/** Дождаться конца загрузки. */
@@ -49,25 +66,11 @@ export class ModelLibrary {
 			if (spec.meshId === "") continue;
 			pending++;
 			task.spawn(() => {
-				const [ok, result] = pcall(() =>
-					(AssetService as unknown as MeshFactory).CreateMeshPartAsync(
-						Content.fromUri(`rbxassetid://${spec.meshId}`),
-						{ CollisionFidelity: Enum.CollisionFidelity.Box },
-					),
-				);
+				const [ok, result] = pcall(() => loadMeshPartAsync(model, spec.meshId, WORLD_TEXTURES.own, spec.shadow));
 				if (ok) {
-					const part = result as MeshPart;
-					part.Name = model;
-					part.Anchored = true;
-					part.CanCollide = false;
-					part.CanTouch = false;
-					part.CanQuery = false;
-					part.CastShadow = spec.shadow;
-					part.Material = Enum.Material.SmoothPlastic;
-					part.Color = new Color3(1, 1, 1);
-					part.TextureID = `rbxassetid://${WORLD_TEXTURES.own}`;
-					this.templates.set(model, part);
-					if (this.ready) this.version++;
+					this.templates.set(model, result as MeshPart);
+					// Опоздавшие деревья постройкам не важны: их перерисовка ничего не даст.
+					if (this.ready && BUILDING_MODELS[model as BuildingModel] !== undefined) this.version++;
 				} else {
 					warn(`${LOG} модель ${model} не загрузилась: ${tostring(result)}`);
 				}

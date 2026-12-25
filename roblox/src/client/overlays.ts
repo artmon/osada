@@ -7,7 +7,7 @@ import { buildingPlaces, buildingTop } from "../shared/buildingModel";
 import { pxToStuds, VIEW } from "../shared/cameraMath";
 import { unitDrawX, unitDrawY, type ClientStore } from "../shared/clientState";
 import type { UiSelection } from "../shared/hudModel";
-import { unitHeight } from "./entities";
+import { unitHeight } from "../shared/unitMotion";
 import type { ModelLibrary } from "./modelLibrary";
 import { makePart } from "./parts";
 

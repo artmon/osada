@@ -19,6 +19,7 @@ const COLORS = {
 	spark: Color3.fromRGB(255, 226, 150),
 	dust: Color3.fromRGB(176, 158, 124),
 	debris: Color3.fromRGB(120, 112, 100),
+	chip: Color3.fromRGB(214, 160, 100),
 	smoke: Color3.fromRGB(96, 92, 88),
 } as const;
 
@@ -29,12 +30,17 @@ const SIZE = {
 	spark: 0.22,
 	dust: 0.5,
 	debris: 0.4,
+	chip: 0.26,
 	smoke: 1.1,
 } as const;
 
 const ARROW_FROM = pxToStuds(FX.arrowFromPx);
 const ARROW_TO = pxToStuds(FX.arrowToPx);
 const STONE_FROM = pxToStuds(FX.stoneFromPx);
+/** Стрела вылетает от лука в вытянутой руке, а не из груди лучника. */
+const BOW_REACH = 1.3;
+/** Щепок от удара молота. */
+const CHIP_COUNT = 3;
 /** Лучники стоят на площадке под крышей башни. */
 const TOWER_TOP = buildingTop("tower", true, 1) * 0.75;
 const GRAVITY = pxToStuds(FX.gravityPx);
@@ -151,7 +157,10 @@ export class FxView {
 		const x = pxToStuds(event.x);
 		const z = pxToStuds(event.y);
 		if (event.kind === "arrow") {
-			this.shoot(false, new Vector3(x, ARROW_FROM, z), event, ARROW_TO, FX.arrowFlightSec, pxToStuds(FX.arrowArcPx));
+			const dx = pxToStuds(event.toX) - x;
+			const dz = pxToStuds(event.toY) - z;
+			const reach = BOW_REACH / math.max(BOW_REACH, math.sqrt(dx * dx + dz * dz));
+			this.shoot(false, new Vector3(x + dx * reach, ARROW_FROM, z + dz * reach), event, ARROW_TO, FX.arrowFlightSec, pxToStuds(FX.arrowArcPx));
 		} else if (event.kind === "tower") {
 			const from = new Vector3(x, TOWER_TOP, z);
 			this.shoot(false, from, event, ARROW_TO, FX.arrowFlightSec, pxToStuds(FX.arrowArcPx));
@@ -169,6 +178,13 @@ export class FxView {
 					GRAVITY,
 				);
 			}
+		} else if (event.kind === "hammer") {
+			const speed = pxToStuds(FX.sparkSpeedPx);
+			const from = new Vector3(x, 1, z);
+			for (let i = 0; i < CHIP_COUNT; i++) {
+				this.emit(from, new Vector3(spread(speed * 0.7), (0.5 + math.random() * 0.5) * speed, spread(speed * 0.7)), COLORS.chip, SIZE.chip, FX.debrisLifeSec, GRAVITY);
+			}
+			this.emit(from, new Vector3(spread(speed), speed * 0.6, spread(speed)), COLORS.spark, SIZE.spark, FX.sparkLifeSec, GRAVITY);
 		} else if (event.kind === "hoof") {
 			const speed = pxToStuds(FX.dustSpeedPx);
 			this.emit(new Vector3(x, 0.2, z), new Vector3(spread(speed), speed * 0.5, spread(speed)), COLORS.dust, SIZE.dust, FX.dustLifeSec, 0);

@@ -18,6 +18,7 @@ import {
   animPhase,
   arcLift,
   attackStyle,
+  buildSiteOf,
   chooseUnitAnim,
   collectFxEvents,
   createSoundGate,
@@ -405,5 +406,41 @@ describe('строки состояния в правой панели', () => {
       expect(strings.buildingReady.length).toBeGreaterThan(0);
     }
     expect(UNIT_ORDER.length).toBe(5);
+  });
+});
+
+describe('строитель за работой', () => {
+  /** Недостроенная башня 1×1 игрока в клетке (10, 10). */
+  function siteStore(complete = false): ClientStore {
+    const store = createClientStore('player');
+    state(store, 1, [5, ownerCode('player'), buildingKindCode('tower'), 10, 10, 128, complete ? 1 : 0, 10], [], []);
+    return store;
+  }
+
+  it('бьёт молотом в сторону стройки раз за цикл, без звука', () => {
+    const store = siteStore();
+    applySnapshotRows(store, 2, row(1, 9 * TILE, 10.5 * TILE, { unitType: 'builder', working: true }), 0);
+    const events = simulate(store, 10, SPRITES.cycleSec.build * 4);
+    expect(events.map((event) => event.kind)).toEqual(['hammer', 'hammer', 'hammer', 'hammer']);
+    expect(events[0].x).toBeGreaterThan(9 * TILE);
+    expect(events[0].x).toBeLessThanOrEqual(10 * TILE);
+    expect(events[0].y).toBeCloseTo(10.5 * TILE, 0);
+    expect(soundOfFx('hammer')).toBeUndefined();
+  });
+
+  it('смотрит на недостройку рядом, а не на готовую, чужую или далёкую', () => {
+    const near = row(1, 9 * TILE, 10.5 * TILE, { unitType: 'builder', working: true });
+    const siteFor = (store: ClientStore, unitRow: number[]) => {
+      applySnapshotRows(store, 2, unitRow, 0);
+      const unit = store.units.get(1);
+      if (!unit) throw new Error('строитель не создан');
+      return buildSiteOf(store, unit);
+    };
+    expect(siteFor(siteStore(), near)?.x).toBeCloseTo(10 * TILE, 0);
+    expect(siteFor(siteStore(true), near)).toBeUndefined();
+    expect(siteFor(siteStore(), row(1, 9 * TILE, 10.5 * TILE, { unitType: 'builder', owner: 'ai', working: true }))).toBeUndefined();
+    expect(siteFor(siteStore(), row(1, 2 * TILE, 10.5 * TILE, { unitType: 'builder', working: true }))).toBeUndefined();
+    // Внутри контура направление — на центр постройки.
+    expect(siteFor(siteStore(), row(1, 10.2 * TILE, 10.5 * TILE, { unitType: 'builder', working: true }))?.x).toBeCloseTo(10.5 * TILE, 0);
   });
 });

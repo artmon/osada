@@ -1,147 +1,79 @@
-// Юниты из примитивов (спека §6.1): закреплённые Part без Humanoid и физики; постройки — `buildings.ts`.
-// Юниты двигаются одним BulkMoveTo за кадр, модели берутся из пула по типу.
+// Юниты (спека `roblox-grafika.md` §4): закреплённые меши без Humanoid и физики, позы — из таблицы.
+// Все детали двигаются одним BulkMoveTo за кадр, фигурки берутся из пула по типу.
+// Правила движения — shared/unitMotion.ts; пока меши не загрузились — фигурки из примитивов.
 
 import type { UnitType } from "game/types";
-import { interpolationAlpha, type ClientStore, type ClientUnit } from "../shared/clientState";
 import { pxToStuds } from "../shared/cameraMath";
+import { interpolationAlpha, type ClientStore, type ClientUnit } from "../shared/clientState";
+import { animPhase, buildSiteOf, isMoving, unitAnimOf, type UnitAnim } from "../shared/fxModel";
+import { UNIT_MESHES, UNIT_TEXTURES } from "../shared/models";
 import { OUTCOME_CODE } from "../shared/protocol";
-import { animPhase, attackStyle, isMoving, releasePhase, unitAnimOf, type UnitAnim } from "../shared/fxModel";
-import { makePart, PALETTE } from "./parts";
+import {
+	bankOf,
+	blendShare,
+	clipOf,
+	clipPhase,
+	deathAt,
+	framesAt,
+	inView,
+	MOTION,
+	turnStep,
+	UNIT_LOOK,
+	unitHeight,
+	type FramePair,
+} from "../shared/unitMotion";
+import { UNIT_RIGS } from "../shared/unitPoses";
+import { PALETTE } from "./parts";
+import { UnitLibrary, type RigClip } from "./unitLibrary";
+import { buildPrimitive, primitivePose } from "./unitPrimitives";
 
 const Workspace = game.GetService("Workspace");
 
 const PARKED = new CFrame(0, -500, 0);
-/**
- * Юниты крупнее «честного» масштаба, а постройки ниже: с наклонной камеры фигурки
- * должны читаться и не прятаться за стенами (проверка R1, спека §10).
- */
-const UNIT_SCALE = 1.35;
 /** Сдвиг меньше этого (пиксели мира) не меняет направление взгляда юнита. */
 const TURN_THRESHOLD_PX = 0.5;
-const TAU = math.pi * 2;
-
-/** Программные анимации (спека §6.1): размахи в стадах и радианах. */
-const ANIM = {
-	idleBob: 0.04,
-	walkBob: 0.16,
-	cavalryBob: 0.3,
-	walkLean: 0.07,
-	meleeLunge: 0.6,
-	meleeLean: 0.32,
-	archerLean: 0.2,
-	siegeRecoil: 0.45,
-	siegeLean: 0.1,
-	buildLean: 0.42,
-	/** Гибель: фигурка падает набок, затем уходит в землю. */
-	deathSec: 0.9,
-	deathFallShare: 0.35,
-	deathSinkFrom: 0.5,
-	maxDying: 48,
-} as const;
-
-/** Пик 0→1→0 в фазе `peak` цикла: замах до пика, возврат после. */
-function peakAt(phase: number, peak: number): number {
-	return phase < peak ? phase / peak : (1 - phase) / (1 - peak);
-}
-
-/** Поза юнита относительно его точки на земле: «вперёд» — −Z, наклон вперёд — отрицательный X. */
-function unitPose(unit: ClientUnit, anim: UnitAnim, phase: number): CFrame {
-	if (anim === "walk") {
-		const bob = math.abs(math.sin(phase * TAU)) * (unit.type === "cavalry" ? ANIM.cavalryBob : ANIM.walkBob);
-		return new CFrame(0, bob, 0).mul(CFrame.Angles(-ANIM.walkLean, 0, math.sin(phase * TAU) * ANIM.walkLean));
-	}
-	if (anim === "attack") {
-		const peak = releasePhase(unit.type);
-		const style = attackStyle(unit.type);
-		if (style === "melee") {
-			const k = peakAt(phase, peak);
-			return new CFrame(0, 0, -ANIM.meleeLunge * k).mul(CFrame.Angles(-ANIM.meleeLean * k, 0, 0));
-		}
-		if (style === "arrow") {
-			// Натягивает лук, отклоняясь назад, и распрямляется после выстрела.
-			return CFrame.Angles(ANIM.archerLean * peakAt(phase, peak), 0, 0);
-		}
-		// Катапульта: отдача после броска.
-		const k = phase >= peak ? (1 - phase) / (1 - peak) : 0;
-		return new CFrame(0, 0, ANIM.siegeRecoil * k).mul(CFrame.Angles(ANIM.siegeLean * k, 0, 0));
-	}
-	if (anim === "build") {
-		return CFrame.Angles(-ANIM.buildLean * math.abs(math.sin(phase * TAU)), 0, 0);
-	}
-	return new CFrame(0, math.sin(phase * TAU) * ANIM.idleBob, 0);
-}
-
-interface PartSpec {
-	size: Vector3;
-	/** Центр детали относительно точки на земле. */
-	offset: Vector3;
-	/** Цвет; undefined — цвет стороны. */
-	color?: Color3;
-	shape?: Enum.PartType;
-}
-
-const UNIT_SPECS: Record<UnitType, PartSpec[]> = {
-	infantry: [
-		{ size: new Vector3(1.3, 1.8, 1), offset: new Vector3(0, 0.9, 0) },
-		{ size: new Vector3(0.9, 0.9, 0.9), offset: new Vector3(0, 2.25, 0), color: PALETTE.skin, shape: Enum.PartType.Ball },
-		{ size: new Vector3(0.15, 1.6, 0.15), offset: new Vector3(0.8, 1.3, -0.3), color: PALETTE.stone },
-	],
-	archer: [
-		{ size: new Vector3(1.05, 1.7, 0.85), offset: new Vector3(0, 0.85, 0) },
-		{ size: new Vector3(0.9, 0.9, 0.9), offset: new Vector3(0, 2.15, 0), color: PALETTE.hood, shape: Enum.PartType.Ball },
-		{ size: new Vector3(0.12, 1.9, 0.12), offset: new Vector3(-0.75, 1.2, -0.35), color: PALETTE.woodLight },
-	],
-	cavalry: [
-		{ size: new Vector3(1.1, 1.3, 2.8), offset: new Vector3(0, 1.15, 0), color: PALETTE.horse },
-		{ size: new Vector3(0.7, 0.9, 0.8), offset: new Vector3(0, 2.0, -1.5), color: PALETTE.horse },
-		{ size: new Vector3(0.95, 1.3, 0.85), offset: new Vector3(0, 2.45, 0.1) },
-		{ size: new Vector3(0.8, 0.8, 0.8), offset: new Vector3(0, 3.45, 0.1), color: PALETTE.skin, shape: Enum.PartType.Ball },
-	],
-	siege: [
-		{ size: new Vector3(2.2, 1, 3.2), offset: new Vector3(0, 0.8, 0), color: PALETTE.woodDark },
-		{ size: new Vector3(0.35, 0.35, 3), offset: new Vector3(0, 1.9, -0.4), color: PALETTE.wood },
-		{ size: new Vector3(0.9, 0.9, 0.9), offset: new Vector3(0, 1.75, 1.1) },
-	],
-	builder: [
-		{ size: new Vector3(1.05, 1.5, 0.85), offset: new Vector3(0, 0.75, 0) },
-		{ size: new Vector3(0.95, 0.95, 0.95), offset: new Vector3(0, 1.95, 0), color: PALETTE.helmet, shape: Enum.PartType.Ball },
-	],
-};
-
-function specsHeight(specs: PartSpec[], scale: number): number {
-	let top = 0;
-	for (const spec of specs) top = math.max(top, (spec.offset.Y + spec.size.Y / 2) * scale);
-	return top;
-}
-
-/** Высота фигурки юнита в стадах — над ней рисуется полоска HP. */
-export function unitHeight(unitType: UnitType): number {
-	return specsHeight(UNIT_SPECS[unitType], UNIT_SCALE);
-}
+/** Время между кадрами больше этого — скачок: повороты и наклоны не догоняются. */
+const MAX_FRAME_SEC = 0.1;
+/** Сглаживание крена всадника, доля за секунду. */
+const BANK_PER_SEC = 8;
 
 /** Высота, на которой луч курсора «попадает в юнита»: примерно середина фигурки. */
 export const UNIT_PICK_HEIGHT = 1.4;
 
 interface UnitVisual {
 	unitType: UnitType;
-	parts: Part[];
+	/** Собран из мешей; иначе — из примитивов. */
+	rig: boolean;
+	parts: BasePart[];
+	/** Места деталей примитивной фигурки; у мешей — пусто. */
 	offsets: CFrame[];
 	teamParts: Part[];
-	/** Для какой стороны сейчас покрашена модель: true — «свой». */
+	/** Для какой стороны сейчас покрашена фигурка: true — «свой». */
 	own: boolean | undefined;
+	/** Показанная поза и та, с которой начался переход к нынешнему движению. */
+	shown: CFrame[];
+	before: CFrame[];
+	anim: UnitAnim | undefined;
+	changedSec: number;
 	yaw: number;
-	/** Где фигурка стояла в прошлом кадре — отсюда она падает при гибели. */
-	base: CFrame;
+	targetYaw: number;
+	bank: number;
+	/** Стройка, у которой работает строитель, уже найдена. */
+	siteFound: boolean;
+	/** Только что появился: поворачиваться и переходить не из чего. */
+	fresh: boolean;
+	/** Точка на земле и поворот в прошлом кадре — отсюда юнит падает при гибели. */
+	ground: Vector3;
 }
 
 interface DyingVisual {
 	visual: UnitVisual;
-	base: CFrame;
 	startSec: number;
 }
 
 export class EntityView {
-	private unitsFolder: Folder;
+	private folder: Folder;
+	private library = new UnitLibrary();
 	private units = new Map<number, UnitVisual>();
 	private pool = new Map<UnitType, UnitVisual[]>();
 	/** Переиспользуемые списки для BulkMoveTo. */
@@ -150,42 +82,92 @@ export class EntityView {
 	private releaseIds: number[] = [];
 	private dying: DyingVisual[] = [];
 	private deadIds = new Set<number>();
+	private pair: FramePair = { from: 0, to: 0, share: 0 };
+	private frame = 0;
+	private prevSec: number | undefined;
+	private flipped = false;
+	private shadows = true;
+	/** Камера этого кадра — для отсева юнитов за краем экрана. */
+	private eye = CFrame.identity;
+	private tanX = 1;
+	private tanY = 1;
 
 	constructor(parent: Instance) {
-		this.unitsFolder = new Instance("Folder");
-		this.unitsFolder.Name = "Units";
-		this.unitsFolder.Parent = parent;
+		this.folder = new Instance("Folder");
+		this.folder.Name = "Units";
+		this.folder.Parent = parent;
 	}
 
-	/** Убрать всё (новый матч): модели уходят в пул. */
+	/** Карта повёрнута для второго игрока: наклон фигурок от камеры — в другую сторону. */
+	setFlipped(flipped: boolean): void {
+		this.flipped = flipped;
+	}
+
+	/** Тени юнитов: на телефоне выключены. */
+	setShadows(enabled: boolean): void {
+		if (this.shadows === enabled) return;
+		this.shadows = enabled;
+		for (const [, visual] of this.units) this.applyShadows(visual);
+		for (const item of this.dying) this.applyShadows(item.visual);
+		for (const [, free] of this.pool) for (const visual of free) this.applyShadows(visual);
+	}
+
+	/** Убрать всё (новый матч): фигурки уходят в пул. */
 	clear(): void {
 		for (const [, visual] of this.units) this.release(visual);
 		this.units.clear();
 		for (const item of this.dying) this.release(item.visual);
 		this.dying.clear();
+		this.prevSec = undefined;
 	}
 
-	private acquire(unit: ClientUnit): UnitVisual {
-		const free = this.pool.get(unit.type);
-		const pooled = free !== undefined ? free.pop() : undefined;
-		if (pooled !== undefined) return pooled;
+	private applyShadows(visual: UnitVisual): void {
+		if (!visual.rig) return;
+		const meshes = UNIT_RIGS[visual.unitType].parts;
+		for (let i = 0; i < visual.parts.size(); i++) visual.parts[i].CastShadow = this.shadows && UNIT_MESHES[meshes[i]].shadow;
+	}
 
-		const parts: Part[] = [];
-		const offsets: CFrame[] = [];
-		const teamParts: Part[] = [];
-		for (const spec of UNIT_SPECS[unit.type]) {
-			const part = makePart(
-				this.unitsFolder,
-				spec.size.mul(UNIT_SCALE),
-				new Vector3(0, -500, 0),
-				spec.color ?? PALETTE.own,
-				spec.shape,
-			);
-			parts.push(part);
-			offsets.push(new CFrame(spec.offset.mul(UNIT_SCALE)));
-			if (spec.color === undefined) teamParts.push(part);
+	private acquire(unitType: UnitType): UnitVisual {
+		const rig = this.library.has(unitType);
+		const free = this.pool.get(unitType);
+		while (free !== undefined) {
+			const pooled = free.pop();
+			if (pooled === undefined) break;
+			if (pooled.rig === rig) {
+				pooled.fresh = true;
+				pooled.anim = undefined;
+				pooled.bank = 0;
+				pooled.yaw = 0;
+				pooled.targetYaw = 0;
+				pooled.siteFound = false;
+				return pooled;
+			}
+			// Меши догрузились — фигурка из примитивов больше не нужна.
+			for (const part of pooled.parts) part.Destroy();
 		}
-		return { unitType: unit.type, parts, offsets, teamParts, own: undefined, yaw: 0, base: PARKED };
+
+		const primitive = rig ? undefined : buildPrimitive(this.folder, unitType);
+		const parts: BasePart[] = primitive !== undefined ? primitive.parts : this.library.create(this.folder, unitType);
+		const visual: UnitVisual = {
+			unitType,
+			rig,
+			parts,
+			offsets: primitive !== undefined ? primitive.offsets : [],
+			teamParts: primitive !== undefined ? primitive.teamParts : [],
+			own: undefined,
+			shown: parts.map(() => CFrame.identity),
+			before: parts.map(() => CFrame.identity),
+			anim: undefined,
+			changedSec: 0,
+			yaw: 0,
+			targetYaw: 0,
+			bank: 0,
+			siteFound: false,
+			fresh: true,
+			ground: Vector3.zero,
+		};
+		this.applyShadows(visual);
+		return visual;
 	}
 
 	private release(visual: UnitVisual): void {
@@ -198,53 +180,154 @@ export class EntityView {
 		free.push(visual);
 	}
 
+	private paint(visual: UnitVisual, own: boolean): void {
+		if (visual.own === own) return;
+		visual.own = own;
+		if (visual.rig) {
+			const texture = `rbxassetid://${own ? UNIT_TEXTURES.own : UNIT_TEXTURES.enemy}`;
+			for (const part of visual.parts) (part as MeshPart).TextureID = texture;
+		} else {
+			for (const part of visual.teamParts) part.Color = own ? PALETTE.own : PALETTE.enemy;
+		}
+	}
+
+	/** Начать переход к новому движению от того, что сейчас на экране. */
+	private startBlend(visual: UnitVisual, anim: UnitAnim | undefined, nowSec: number): void {
+		visual.anim = anim;
+		// У только что появившегося прежней позы нет — переход считается законченным.
+		visual.changedSec = visual.fresh ? -math.huge : nowSec;
+		for (let i = 0; i < visual.shown.size(); i++) visual.before[i] = visual.shown[i];
+	}
+
+	/** Записать детали в список перемещения: поза клипа с переходом от прежнего движения. */
+	private pushRig(visual: UnitVisual, clip: RigClip, phase: number, root: CFrame, nowSec: number): void {
+		const pair = this.pair;
+		framesAt(clip.source, phase, pair);
+		const from = clip.frames[pair.from];
+		const to = clip.frames[pair.to];
+		const age = nowSec - visual.changedSec;
+		const share = age < MOTION.blendSec ? blendShare(age) : 1;
+		for (let i = 0; i < visual.parts.size(); i++) {
+			let place = from[i].Lerp(to[i], pair.share);
+			if (share < 1) place = visual.before[i].Lerp(place, share);
+			visual.shown[i] = place;
+			this.moveParts.push(visual.parts[i]);
+			this.moveFrames.push(root.mul(place));
+		}
+	}
+
+	private pushPrimitive(visual: UnitVisual, posed: CFrame): void {
+		for (let i = 0; i < visual.parts.size(); i++) {
+			this.moveParts.push(visual.parts[i]);
+			this.moveFrames.push(posed.mul(visual.offsets[i]));
+		}
+	}
+
+	/** Основание фигурки: точка на земле, наклон от камеры (доля `tilt`), поворот и крен. */
+	private rootOf(visual: UnitVisual, ground: Vector3, tilt: number): CFrame {
+		const lean = visual.rig ? UNIT_LOOK[visual.unitType].tilt * tilt * (this.flipped ? 1 : -1) : 0;
+		return new CFrame(ground).mul(CFrame.Angles(lean, 0, 0)).mul(CFrame.Angles(0, visual.yaw, visual.bank));
+	}
+
+	/** Куда смотреть: в бою — на цель, на стройке — на постройку, в пути — по движению. */
+	private aimYaw(store: ClientStore, unit: ClientUnit, anim: UnitAnim, visual: UnitVisual): void {
+		let dx = 0;
+		let dy = 0;
+		if (anim === "attack") {
+			dx = unit.aimX - unit.x;
+			dy = unit.aimY - unit.y;
+		} else if (anim === "build") {
+			// Перебор построек — пока стройка не найдена: с места она не сдвинется, но строка о ней
+			// может прийти позже флага работы.
+			if (visual.anim === "build" && visual.siteFound) return;
+			const site = buildSiteOf(store, unit);
+			visual.siteFound = site !== undefined;
+			if (site === undefined) return;
+			dx = site.x - unit.x;
+			dy = site.y - unit.y;
+		} else if (isMoving(unit)) {
+			dx = unit.x - unit.fromX;
+			dy = unit.y - unit.fromY;
+		}
+		// «Вперёд» у фигурки — −Z; y логики растёт в сторону +Z.
+		if (math.abs(dx) > TURN_THRESHOLD_PX || math.abs(dy) > TURN_THRESHOLD_PX) visual.targetYaw = math.atan2(-dx, -dy);
+	}
+
+	private readCamera(): void {
+		const camera = Workspace.CurrentCamera;
+		if (camera === undefined) return;
+		const size = camera.ViewportSize;
+		this.eye = camera.CFrame;
+		this.tanY = math.tan(math.rad(camera.FieldOfView) / 2);
+		this.tanX = size.Y > 0 ? (this.tanY * size.X) / size.Y : this.tanY;
+	}
+
 	sync(store: ClientStore, nowSec: number): void {
-		const moveParts = this.moveParts;
-		const moveFrames = this.moveFrames;
-		moveParts.clear();
-		moveFrames.clear();
+		this.moveParts.clear();
+		this.moveFrames.clear();
+		this.frame++;
+		const dt = math.clamp(nowSec - (this.prevSec ?? nowSec), 0, MAX_FRAME_SEC);
+		this.prevSec = nowSec;
+		this.readCamera();
 		const playing = store.outcome === OUTCOME_CODE.playing;
 
-		for (const [id, unit] of store.units) {
-			let visual = this.units.get(id);
-			if (visual === undefined) {
-				visual = this.acquire(unit);
-				this.units.set(id, visual);
-			}
-			const own = unit.owner === store.owner;
-			if (visual.own !== own) {
-				visual.own = own;
-				const color = own ? PALETTE.own : PALETTE.enemy;
-				for (const part of visual.teamParts) part.Color = color;
-			}
+		for (const [id, unit] of store.units) this.syncUnit(store, id, unit, playing, nowSec, dt);
+		this.collectGone(store, nowSec);
+		this.syncDying(nowSec);
 
-			const dx = unit.x - unit.fromX;
-			const dy = unit.y - unit.fromY;
-			const anim = unitAnimOf(unit, playing);
-			// «Вперёд» у детали — −Z; y логики растёт в сторону +Z.
-			if (anim === "attack") {
-				// В бою юнит смотрит на цель, а не туда, куда его подвинуло.
-				const aimX = unit.aimX - unit.x;
-				const aimY = unit.aimY - unit.y;
-				if (math.abs(aimX) > TURN_THRESHOLD_PX || math.abs(aimY) > TURN_THRESHOLD_PX) {
-					visual.yaw = math.atan2(-aimX, -aimY);
-				}
-			} else if (isMoving(unit)) {
-				visual.yaw = math.atan2(-dx, -dy);
-			}
-			const alpha = interpolationAlpha(unit, nowSec);
-			const base = new CFrame(pxToStuds(unit.fromX + dx * alpha), 0, pxToStuds(unit.fromY + dy * alpha)).mul(
-				CFrame.Angles(0, visual.yaw, 0),
-			);
-			visual.base = base;
-			const posed = base.mul(unitPose(unit, anim, animPhase(anim, nowSec, id)));
-			for (let i = 0; i < visual.parts.size(); i++) {
-				moveParts.push(visual.parts[i]);
-				moveFrames.push(posed.mul(visual.offsets[i]));
-			}
+		if (this.moveParts.size() > 0) {
+			Workspace.BulkMoveTo(this.moveParts, this.moveFrames, Enum.BulkMoveMode.FireCFrameChanged);
 		}
+	}
 
-		// Погибшие на глазах падают и уходят в землю; ушедшие в туман исчезают сразу.
+	private syncUnit(store: ClientStore, id: number, unit: ClientUnit, playing: boolean, nowSec: number, dt: number): void {
+		let visual = this.units.get(id);
+		let facing = 0;
+		if (visual !== undefined && !visual.rig && this.library.has(unit.type)) {
+			// Меши догрузились посреди партии: фигурка из примитивов меняется на настоящую.
+			for (const part of visual.parts) part.Destroy();
+			facing = visual.targetYaw;
+			visual = undefined;
+		}
+		if (visual === undefined) {
+			visual = this.acquire(unit.type);
+			visual.targetYaw = facing;
+			this.units.set(id, visual);
+		}
+		this.paint(visual, unit.owner === store.owner);
+
+		const anim = unitAnimOf(unit, playing);
+		this.aimYaw(store, unit, anim, visual);
+		if (visual.anim !== anim) this.startBlend(visual, anim, nowSec);
+		const turn = visual.fresh ? visual.targetYaw - visual.yaw : turnStep(visual.yaw, visual.targetYaw, dt);
+		visual.yaw += turn;
+		const bank = visual.fresh || dt <= 0 ? 0 : bankOf(unit.type, turn / dt);
+		visual.bank += (bank - visual.bank) * math.min(1, dt * BANK_PER_SEC);
+
+		const alpha = interpolationAlpha(unit, nowSec);
+		const ground = new Vector3(
+			pxToStuds(unit.fromX + (unit.x - unit.fromX) * alpha),
+			0,
+			pxToStuds(unit.fromY + (unit.y - unit.fromY) * alpha),
+		);
+		visual.ground = ground;
+
+		const seen = this.eye.PointToObjectSpace(ground);
+		const visible = inView(seen.X, seen.Y, -seen.Z, this.tanX, this.tanY);
+		if (!visible && !visual.fresh && (this.frame + id) % MOTION.hiddenEvery !== 0) return;
+		visual.fresh = false;
+
+		const root = this.rootOf(visual, ground, 1);
+		const clip = visual.rig ? this.library.clip(unit.type, clipOf(unit.type, anim, nowSec, id)) : undefined;
+		if (clip !== undefined) {
+			this.pushRig(visual, clip, clipPhase(unit.type, anim, nowSec, id), root, nowSec);
+		} else if (!visual.rig) {
+			this.pushPrimitive(visual, root.mul(primitivePose(unit.type, anim, animPhase(anim, nowSec, id))));
+		}
+	}
+
+	/** Погибшие на глазах падают; ушедшие в туман исчезают сразу. */
+	private collectGone(store: ClientStore, nowSec: number): void {
 		const deadIds = this.deadIds;
 		deadIds.clear();
 		for (const death of store.deaths) deadIds.add(death.id);
@@ -259,31 +342,33 @@ export class EntityView {
 			const visual = this.units.get(id);
 			this.units.delete(id);
 			if (visual === undefined) continue;
-			if (deadIds.has(id) && this.dying.size() < ANIM.maxDying) {
-				this.dying.push({ visual, base: visual.base, startSec: nowSec });
+			if (deadIds.has(id) && this.dying.size() < MOTION.maxDying) {
+				this.startBlend(visual, undefined, nowSec);
+				this.dying.push({ visual, startSec: nowSec });
 			} else {
 				this.release(visual);
 			}
 		}
+	}
 
+	private syncDying(nowSec: number): void {
 		for (let i = this.dying.size() - 1; i >= 0; i--) {
-			const item = this.dying[i];
-			const t = (nowSec - item.startSec) / ANIM.deathSec;
-			if (t >= 1) {
-				this.release(item.visual);
+			const { visual, startSec } = this.dying[i];
+			const moment = deathAt(nowSec - startSec);
+			if (moment.over) {
+				this.release(visual);
 				this.dying.unorderedRemove(i);
 				continue;
 			}
-			const fall = math.min(1, t / ANIM.deathFallShare);
-			const sink = math.max(0, (t - ANIM.deathSinkFrom) / (1 - ANIM.deathSinkFrom));
-			const height = unitHeight(item.visual.unitType);
-			const posed = item.base.mul(new CFrame(0, -sink * height, 0)).mul(CFrame.Angles(0, 0, (fall * math.pi) / 2));
-			for (let p = 0; p < item.visual.parts.size(); p++) {
-				moveParts.push(item.visual.parts[p]);
-				moveFrames.push(posed.mul(item.visual.offsets[p]));
+			const ground = visual.ground.sub(new Vector3(0, moment.sink * unitHeight(visual.unitType) * 0.6, 0));
+			// Упавший лежит на земле ровно: наклон от камеры уходит вместе с падением.
+			const root = this.rootOf(visual, ground, 1 - moment.fall);
+			const clip = visual.rig ? this.library.clip(visual.unitType, "death") : undefined;
+			if (clip !== undefined) {
+				this.pushRig(visual, clip, moment.fall, root, nowSec);
+			} else {
+				this.pushPrimitive(visual, root.mul(CFrame.Angles(0, 0, (moment.fall * math.pi) / 2)));
 			}
 		}
-
-		if (moveParts.size() > 0) Workspace.BulkMoveTo(moveParts, moveFrames, Enum.BulkMoveMode.FireCFrameChanged);
 	}
 }
