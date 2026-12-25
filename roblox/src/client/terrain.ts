@@ -77,6 +77,8 @@ export class TerrainView {
 	private covered = new Set<number>();
 	private veins: VeinView[] = [];
 	private trees: Tree[] = [];
+	private populated = false;
+	private grounded = false;
 	private swayFrom = 0;
 	private moveParts: BasePart[] = [];
 	private moveFrames: CFrame[] = [];
@@ -94,11 +96,16 @@ export class TerrainView {
 		// Земля и модели появляются за меню; ошибка в одном не отменяет другое.
 		this.runAsync("земля", () => {
 			const [ok, err] = pcall(buildGroundAsync);
+			this.grounded = true;
 			if (ok) return;
 			this.buildPlainGround();
 			throw err;
 		});
-		this.runAsync("модели мира", () => this.populateAsync());
+		this.runAsync("модели мира", () => {
+			const [ok, err] = pcall(() => this.populateAsync());
+			this.populated = true;
+			if (!ok) throw err;
+		});
 	}
 
 	private runAsync(name: string, job: () => void): void {
@@ -113,6 +120,18 @@ export class TerrainView {
 		if (this.explored.has(cell)) return;
 		this.explored.add(cell);
 		this.appearing.set(cell, 0);
+	}
+
+	/** Показать декор всей карты сразу (фон меню). */
+	showAll(): void {
+		this.appearing.clear();
+		for (let cell = 0; cell < WORLD.cols * WORLD.rows; cell++) this.explored.add(cell);
+		for (const [cell] of this.props) this.refreshCell(cell);
+	}
+
+	/** Земля построена, декор расставлен (или не вышло — ждать больше нечего). */
+	isBuilt(): boolean {
+		return this.grounded && this.populated;
 	}
 
 	/** Новая партия: снова ничего не разведано. */

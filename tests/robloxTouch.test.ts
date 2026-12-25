@@ -283,10 +283,11 @@ describe('раскладка HUD', () => {
     expect(viewShiftFraction(touch, 10, 375)).toBe(HUD_LAYOUT.maxViewShift);
   });
 
-  it('раскладка ПК не изменилась, тач-ряда на ПК нет', () => {
+  it('раскладка ПК: кнопка действия выше ради фигурки (R8.6), тач-ряда нет', () => {
     expect(desktop.buttonW).toBe(118);
     expect(desktop.bottomW).toBe(5 * 118 + 4 * 6 + 16);
-    expect(desktop.bottomH).toBe(8 + 34 + 6 + 58 + 8);
+    expect(desktop.bottomH).toBe(8 + 34 + 6 + 78 + 8);
+    expect(touch.buttonH).toBe(58);
     expect(desktop.barButton).toBe(0);
     expect(desktop.barW).toBe(0);
     expect(desktop.stackH).toBe(desktop.bottomH + desktop.hintH);

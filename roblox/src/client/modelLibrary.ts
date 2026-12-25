@@ -87,6 +87,11 @@ export class ModelLibrary {
 		this.version++;
 	}
 
+	/** Загружена ли модель. */
+	has(model: ModelName): boolean {
+		return this.templates.has(model);
+	}
+
 	/** Копия модели в точке на земле; без родителя. */
 	create(model: ModelName, ground: CFrame, scale: Vector3): MeshPart | undefined {
 		const template = this.templates.get(model);

@@ -15,6 +15,9 @@ export const THEME = {
 	text: Color3.fromRGB(238, 226, 198),
 	textDim: Color3.fromRGB(160, 146, 122),
 	gold: Color3.fromRGB(240, 198, 72),
+	/** Главная кнопка меню. */
+	primary: Color3.fromRGB(158, 98, 30),
+	primaryHover: Color3.fromRGB(190, 122, 40),
 	good: Color3.fromRGB(110, 200, 96),
 	warn: Color3.fromRGB(228, 180, 60),
 	bad: Color3.fromRGB(214, 74, 60),
@@ -56,6 +59,14 @@ function addScale(target: GuiObject): void {
 	scale.Scale = uiScale();
 	scale.Parent = target;
 	scales.push(scale);
+}
+
+/** Лёгкий перепад света сверху вниз: дерево не выглядит плоской заливкой. */
+function addShading(target: GuiObject, bottom: number): void {
+	const gradient = new Instance("UIGradient");
+	gradient.Rotation = 90;
+	gradient.Color = new ColorSequence(new Color3(1, 1, 1), new Color3(bottom, bottom, bottom));
+	gradient.Parent = target;
 }
 
 export function makeScreenGui(name: string, order: number, parent: Instance): ScreenGui {
@@ -105,6 +116,7 @@ export function makePanel(parent: Instance, size: UDim2, position: UDim2, anchor
 	stroke.Color = THEME.panelEdge;
 	stroke.Thickness = 2;
 	stroke.Parent = frame;
+	addShading(frame, 0.72);
 	if (scaled) addScale(frame);
 	frame.Parent = parent;
 	return frame;
@@ -149,11 +161,18 @@ export function setClickHandler(handler: () => void): void {
 	clickHandler = handler;
 }
 
-export function makeButton(parent: Instance, size: UDim2, position: UDim2, text: string, textSize: number): TextButton {
+export function makeButton(
+	parent: Instance,
+	size: UDim2,
+	position: UDim2,
+	text: string,
+	textSize: number,
+	primary = false,
+): TextButton {
 	const button = new Instance("TextButton");
 	button.Size = size;
 	button.Position = position;
-	button.BackgroundColor3 = THEME.button;
+	button.BackgroundColor3 = primary ? THEME.primary : THEME.button;
 	button.BorderSizePixel = 0;
 	button.AutoButtonColor = false;
 	button.Font = Enum.Font.SourceSansBold;
@@ -168,6 +187,7 @@ export function makeButton(parent: Instance, size: UDim2, position: UDim2, text:
 	stroke.Thickness = 1;
 	stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border;
 	stroke.Parent = button;
+	addShading(button, 0.8);
 	// Базовый цвет запоминается при наведении: у слотов очереди он свой, не THEME.button.
 	let baseColor = button.BackgroundColor3;
 	let hovered = false;
@@ -175,7 +195,7 @@ export function makeButton(parent: Instance, size: UDim2, position: UDim2, text:
 		if (!button.Active || hovered) return;
 		hovered = true;
 		baseColor = button.BackgroundColor3;
-		button.BackgroundColor3 = THEME.buttonHover;
+		button.BackgroundColor3 = primary ? THEME.primaryHover : THEME.buttonHover;
 	});
 	button.MouseLeave.Connect(() => {
 		if (!hovered) return;

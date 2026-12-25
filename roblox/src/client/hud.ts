@@ -19,6 +19,7 @@ import {
 	type HudPanel,
 	type UiSelection,
 } from "../shared/hudModel";
+import type { IconName } from "../shared/iconModel";
 import type { Strings } from "../shared/strings";
 import { HUD_LAYOUT, type HudMetrics } from "../shared/touchModel";
 import {
@@ -33,6 +34,7 @@ import {
 	THEME,
 	uiScale,
 } from "./gui";
+import { IconSlot, type IconFactory } from "./icons";
 
 const GuiService = game.GetService("GuiService");
 
@@ -49,19 +51,37 @@ export interface HudCallbacks {
 interface ActionButton {
 	button: TextButton;
 	title: TextLabel;
-	detail: TextLabel;
+	cost: TextLabel;
+	time: TextLabel;
+	icon: IconSlot;
 }
 
 interface QueueSlot {
 	button: TextButton;
 	bar: Frame;
+	icon: IconSlot;
+	percent: TextLabel;
 }
+
+/** Ячейка верхней строки: фигурка и число. */
+interface TopCell {
+	icon: IconSlot;
+	name: IconName;
+	label: TextLabel;
+}
+
+/** Доли ширины верхней строки: золото, жилы, армия. */
+const TOP_CELLS: readonly { name: IconName; from: number; width: number }[] = [
+	{ name: "gold", from: 0, width: 0.36 },
+	{ name: "mine", from: 0.36, width: 0.29 },
+	{ name: "infantry", from: 0.65, width: 0.35 },
+];
 
 export class Hud {
 	/** Левый нижний угол: миникарта (её создаёт клиент), нижняя панель и подсказка. */
 	readonly dock: Frame;
 	private root: Frame;
-	private goldLabel: TextLabel;
+	private topCells: TopCell[] = [];
 	private timeLabel: TextLabel;
 	private bottom: Frame;
 	private buttons: ActionButton[] = [];
@@ -89,6 +109,7 @@ export class Hud {
 		private strings: Strings,
 		private callbacks: HudCallbacks,
 		private metrics: HudMetrics,
+		icons: IconFactory,
 	) {
 		const m = metrics;
 		const root = new Instance("Frame");
@@ -100,8 +121,20 @@ export class Hud {
 
 		// --- Верх: золото, таймер, «Сдаться» -------------------------------------------------
 		this.topLeft = makePanel(root, new UDim2(0, m.goldW, 0, m.goldH), new UDim2(0, 10, 0, 10), new Vector2(0, 0));
-		this.goldLabel = makeLabel(this.topLeft, new UDim2(1, -20, 1, 0), new UDim2(0, 10, 0, 0), "", m.touch ? 18 : 20, true);
-		this.goldLabel.RichText = true;
+		for (const cell of TOP_CELLS) {
+			const size = m.topIcon;
+			const icon = new IconSlot(this.topLeft, new UDim2(0, size, 0, size), new UDim2(cell.from, 8, 0.5, -size / 2), icons);
+			const label = makeLabel(
+				this.topLeft,
+				new UDim2(cell.width, -(size + 14), 1, 0),
+				new UDim2(cell.from, size + 14, 0, 0),
+				"",
+				m.touch ? 17 : 20,
+				true,
+			);
+			label.RichText = true;
+			this.topCells.push({ icon, name: cell.name, label });
+		}
 
 		// На телефоне таймер стоит слева от «Сдаться»: по центру его перекрыла бы строка золота.
 		this.topCenter = makePanel(
@@ -158,7 +191,17 @@ export class Hud {
 				if (panel === undefined || panel.kind !== "recruit" || index === 0) return;
 				this.callbacks.cancelRecruit(index, panel.buildingId);
 			});
-			this.slots.push({ button: slot, bar });
+			// Готовится первый заказ: слева фигурка, справа проценты; у остальных — только фигурка.
+			const iconSize = m.slotH - 4;
+			const icon = new IconSlot(
+				slot,
+				new UDim2(0, iconSize, 0, iconSize),
+				index === 0 ? new UDim2(0, 2, 0, 0) : new UDim2(0.5, -iconSize / 2, 0, 0),
+				icons,
+			);
+			const percent = makeLabel(slot, new UDim2(1, -8, 1, -4), new UDim2(0, 0, 0, 0), "", 16, true);
+			percent.TextXAlignment = Enum.TextXAlignment.Right;
+			this.slots.push({ button: slot, bar, icon, percent });
 		}
 		this.queueNote = makeLabel(
 			this.bottom,
@@ -177,12 +220,25 @@ export class Hud {
 				"",
 				16,
 			);
-			const title = makeLabel(button, new UDim2(1, -12, 0, 24), new UDim2(0, 8, 0, 6), "", m.touch ? 17 : 19, true);
-			const detail = makeLabel(button, new UDim2(1, -12, 0, 20), new UDim2(0, 8, 0, 32), "", 16);
-			detail.TextColor3 = THEME.gold;
+			const icon = new IconSlot(
+				button,
+				new UDim2(0, m.iconSize, 0, m.iconSize),
+				new UDim2(1, -(m.iconSize + 3), 1, -(m.iconSize + 2)),
+				icons,
+			);
+			// Подпись поверх фигурки: у длинных названий хвост заходит на неё.
+			const titleH = m.touch ? 18 : 24;
+			const title = makeLabel(button, new UDim2(1, -12, 0, titleH), new UDim2(0, 8, 0, 3), "", m.touch ? 17 : 19, true);
+			title.TextStrokeTransparency = 0.5;
+			const rowH = m.touch ? 17 : 22;
+			const cost = makeLabel(button, new UDim2(1, -12, 0, rowH), new UDim2(0, 8, 0, titleH + 3), "", m.touch ? 15 : 17, true);
+			cost.TextColor3 = THEME.gold;
+			const time = makeLabel(button, new UDim2(1, -12, 0, rowH), new UDim2(0, 8, 0, titleH + rowH + 2), "", m.touch ? 15 : 17);
+			time.TextColor3 = THEME.textDim;
+			for (const label of [title, cost, time]) label.ZIndex = 2;
 			const index = i;
 			button.Activated.Connect(() => this.onAction(index));
-			this.buttons.push({ button, title, detail });
+			this.buttons.push({ button, title, cost, time, icon });
 		}
 
 		// --- Справа: выделение -----------------------------------------------------------------
@@ -275,12 +331,17 @@ export class Hud {
 		const strings = this.strings;
 
 		const limit = ECONOMY.armyLimit;
-		setText(
-			this.goldLabel,
-			`<font color="#F0C648">${strings.gold} ${store.gold}</font>   +${string.format("%.0f", store.incomePerSec)}${strings.perSec}` +
-				`   ·   ${strings.veins} ${ownVeinCount(store)}/${MAP_LAYOUT.veins.size()}` +
-				`   ·   ${strings.army} ${store.army}/${limit}`,
-		);
+		const income = string.format("%.0f", store.incomePerSec);
+		const texts = [
+			`<font color="#F0C648">${store.gold}</font>  +${income}${strings.perSec}`,
+			`${strings.veins} ${ownVeinCount(store)}/${MAP_LAYOUT.veins.size()}`,
+			`${strings.army} ${store.army}/${limit}`,
+		];
+		for (let i = 0; i < this.topCells.size(); i++) {
+			const cell = this.topCells[i];
+			cell.icon.show(cell.name);
+			setText(cell.label, texts[i]);
+		}
 		setText(this.timeLabel, formatTime(clockSec(store)));
 		const timeColor = clockWarning(store) ? THEME.warn : THEME.text;
 		if (this.timeLabel.TextColor3 !== timeColor) this.timeLabel.TextColor3 = timeColor;
@@ -309,24 +370,27 @@ export class Hud {
 				setVisible(item.button, unitType !== undefined);
 				if (unitType === undefined) continue;
 				const stats = UNITS[unitType];
-				setText(item.title, strings.unitNames[unitType]);
-				setText(item.detail, `${stats.cost} ${strings.goldShort} · ${stats.buildTimeSec}${strings.secShort}`);
-				const enabled = canRecruit(store, panel, unitType);
-				setButtonEnabled(item.button, enabled);
-				item.title.TextColor3 = enabled ? THEME.text : THEME.textDim;
+				this.fillAction(
+					item,
+					unitType,
+					strings.unitNames[unitType],
+					stats.cost,
+					stats.buildTimeSec,
+					canRecruit(store, panel, unitType),
+				);
 			} else {
 				const kind = BUILD_ORDER[i];
 				setVisible(item.button, kind !== undefined);
 				if (kind === undefined) continue;
 				const stats = BUILDINGS[kind];
-				setText(item.title, strings.buildingNames[kind]);
-				setText(
-					item.detail,
-					`${stats.cost ?? 0} ${strings.goldShort} · ${stats.buildTimeSec ?? 0}${strings.secShort}`,
+				this.fillAction(
+					item,
+					kind,
+					strings.buildingNames[kind],
+					stats.cost ?? 0,
+					stats.buildTimeSec ?? 0,
+					canAffordBuilding(store, kind),
 				);
-				const enabled = canAffordBuilding(store, kind);
-				setButtonEnabled(item.button, enabled);
-				item.title.TextColor3 = enabled ? THEME.text : THEME.textDim;
 			}
 		}
 
@@ -337,9 +401,15 @@ export class Hud {
 			const order = queue !== undefined ? queue.orders[i] : undefined;
 			setVisible(slot.button, order !== undefined);
 			if (order === undefined || queue === undefined) continue;
-			let text = strings.unitNames[order];
+			const paused = i === 0 && queue.waiting;
+			const drawn = slot.icon.show(paused ? undefined : order);
+			// Пока фигурки нет, заказ подписан словом.
+			let text = drawn ? "" : strings.unitNames[order];
 			if (i === 0) {
-				text = queue.waiting ? strings.queuePaused : `${text} ${math.floor(queue.progress * 100)}%`;
+				if (paused) text = strings.queuePaused;
+				const percent = `${math.floor(queue.progress * 100)}%`;
+				if (!paused && !drawn) text = `${text} ${percent}`;
+				setText(slot.percent, paused || !drawn ? "" : percent);
 				slot.bar.Size = new UDim2(queue.waiting ? 1 : queue.progress, 0, 0, 4);
 				slot.bar.BackgroundColor3 = queue.waiting ? THEME.warn : THEME.good;
 			} else {
@@ -352,6 +422,23 @@ export class Hud {
 		else if (panel.kind === "recruit" && count === 0) note = strings.queueEmpty;
 		setText(this.queueNote, note);
 		setVisible(this.queueNote, note !== "");
+	}
+
+	private fillAction(
+		item: ActionButton,
+		icon: IconName,
+		title: string,
+		cost: number,
+		timeSec: number,
+		enabled: boolean,
+	): void {
+		setText(item.title, title);
+		setText(item.cost, `${cost} ${this.strings.goldShort}`);
+		setText(item.time, `${timeSec} ${this.strings.secShort}`);
+		setButtonEnabled(item.button, enabled);
+		item.title.TextColor3 = enabled ? THEME.text : THEME.textDim;
+		item.icon.show(icon);
+		item.icon.setDimmed(!enabled);
 	}
 
 	private setHp(hp: number, maxHp: number): void {

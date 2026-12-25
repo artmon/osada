@@ -73,12 +73,21 @@ export function createFogField(): FogField {
 
 /** Закрыть всё сразу, без перехода (новая партия). */
 export function closeFog(field: FogField): void {
+  setFog(field, 1);
+}
+
+/** Убрать весь туман сразу (фон меню); новая партия закрывает карту заново. */
+export function openFog(field: FogField): void {
+  setFog(field, 0);
+}
+
+function setFog(field: FogField, density: number): void {
   clearArray(field.moving);
-  fillAll(field.tiles, 1);
+  fillAll(field.tiles, density);
   fillAll(field.isMoving, false);
   for (let i = 0; i < FOG_IMAGE.cols * FOG_IMAGE.rows; i++) {
-    field.shown[i] = field.rim[i];
-    field.target[i] = field.rim[i];
+    field.shown[i] = field.rim[i] * density;
+    field.target[i] = field.rim[i] * density;
   }
 }
 

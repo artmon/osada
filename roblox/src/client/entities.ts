@@ -25,7 +25,7 @@ import {
 import { UNIT_RIGS } from "../shared/unitPoses";
 import type { ShotKind } from "./fx";
 import { PALETTE } from "./parts";
-import { UnitLibrary, type RigClip } from "./unitLibrary";
+import type { RigClip, UnitLibrary } from "./unitLibrary";
 import { buildPrimitive, primitivePose } from "./unitPrimitives";
 
 const Workspace = game.GetService("Workspace");
@@ -76,7 +76,6 @@ interface DyingVisual {
 
 export class EntityView {
 	private folder: Folder;
-	private library = new UnitLibrary();
 	private units = new Map<number, UnitVisual>();
 	private pool = new Map<UnitType, UnitVisual[]>();
 	/** Переиспользуемые списки для BulkMoveTo. */
@@ -95,10 +94,18 @@ export class EntityView {
 	private tanX = 1;
 	private tanY = 1;
 
-	constructor(parent: Instance) {
+	constructor(
+		parent: Instance,
+		private library: UnitLibrary,
+	) {
 		this.folder = new Instance("Folder");
 		this.folder.Name = "Units";
 		this.folder.Parent = parent;
+	}
+
+	/** Меши юнитов загружены (или не загрузятся): фигурки больше не подменяются. */
+	isLoaded(): boolean {
+		return this.library.ready;
 	}
 
 	/** Меш снаряда: стрела с оперением стороны или камень катапульты. */

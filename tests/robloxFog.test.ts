@@ -12,6 +12,7 @@ import {
   FOG_IMAGE,
   fogPixelOf,
   fogShade,
+  openFog,
   FOG_VIEW,
   rimFade,
   softDensity,
@@ -170,6 +171,16 @@ describe('смена тумана', () => {
     aimFog(field, gridWith(40, 40, 6, 9), []);
     settle(field);
     expect(field.shown[fogPixelOf(40, 40)]).toBe(0);
+  });
+
+  it('фон меню открывает карту целиком, а партия закрывает её заново', () => {
+    const field = createFogField();
+    aimFog(field, gridWith(40, 40, 6, 9), []);
+    openFog(field);
+    expect(Math.max(...field.shown)).toBe(0);
+    expect(stepFog(field, 1, [])).toBe(false);
+    closeFog(field);
+    expect(field).toEqual(createFogField());
   });
 });
 

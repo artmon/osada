@@ -12,6 +12,7 @@ import {
 	FOG_IMAGE,
 	fogPixelOf,
 	fogShade,
+	openFog,
 	stepFog,
 	type FogField,
 } from "../shared/fogModel";
@@ -187,6 +188,13 @@ export class FogView {
 		closeFog(this.field);
 		this.surface.paintAll(this.field);
 		this.terrain.hideAll();
+	}
+
+	/** Убрать туман со всей карты (фон меню); партия закрывает её заново через `reset`. */
+	open(): void {
+		openFog(this.field);
+		this.surface.paintAll(this.field);
+		this.terrain.showAll();
 	}
 
 	/** Новая сетка тумана: дальше картинка сама плавно приходит к ней. */

@@ -7,10 +7,14 @@ import { formatTime } from "../shared/hudModel";
 import { OUTCOME_CODE } from "../shared/protocol";
 import { RATING } from "game/constants";
 import { boardName } from "../shared/ratingText";
+import type { IconName } from "../shared/iconModel";
 import type { Strings } from "../shared/strings";
 import { makeButton, makeLabel, makePanel, setText, setVisible, THEME } from "./gui";
+import { IconSlot, type IconFactory } from "./icons";
 
 const CENTER = new Vector2(0.5, 0.5);
+/** Панель меню — справа: слева виден замок, а левый верхний угол занят кнопками Roblox. */
+const MENU_X = 0.74;
 const BUTTON_H = 56;
 const HELP_W = 680;
 const HELP_H = 560;
@@ -40,6 +44,20 @@ function makeShade(parent: Instance, transparency: number): GuiObject {
 	return shade;
 }
 
+/** Название игры: золото с перепадом цвета и тёмной обводкой. */
+function decorateTitle(title: TextLabel): void {
+	title.FontFace = new Font(Font.fromEnum(Enum.Font.Merriweather).Family, Enum.FontWeight.Heavy);
+	title.TextColor3 = new Color3(1, 1, 1);
+	const gradient = new Instance("UIGradient");
+	gradient.Rotation = 90;
+	gradient.Color = new ColorSequence(Color3.fromRGB(255, 232, 140), Color3.fromRGB(226, 150, 40));
+	gradient.Parent = title;
+	const stroke = new Instance("UIStroke");
+	stroke.Color = Color3.fromRGB(58, 32, 10);
+	stroke.Thickness = 3;
+	stroke.Parent = title;
+}
+
 function centered(label: TextLabel): TextLabel {
 	label.TextXAlignment = Enum.TextXAlignment.Center;
 	return label;
@@ -63,6 +81,7 @@ export class Screens {
 	private soloButton: TextButton;
 	private pvpButton: TextButton;
 	private menuNotice: TextLabel;
+	private menuIcons: { slot: IconSlot; name: IconName }[] = [];
 	private menuProfile: TextLabel;
 	private board: GuiObject;
 	private boardPanel: Frame;
@@ -89,22 +108,24 @@ export class Screens {
 		parent: Instance,
 		private strings: Strings,
 		private callbacks: ScreenCallbacks,
+		private icons: IconFactory,
 	) {
 		// --- Меню ------------------------------------------------------------------------------
-		this.menu = makeShade(parent, 0.35);
+		// Фон меню — живая сцена, поэтому затемнения нет; щелчки в мир всё равно не проходят.
+		this.menu = makeShade(parent, 1);
 		// Высота 468 px раскладки: на телефоне в альбомной ориентации меню помещается целиком.
-		const menuPanel = makePanel(this.menu, new UDim2(0, 420, 0, 468), new UDim2(0.5, 0, 0.5, 0), CENTER);
+		const menuPanel = makePanel(this.menu, new UDim2(0, 420, 0, 468), new UDim2(MENU_X, 0, 0.5, 0), CENTER);
 		const title = centered(makeLabel(menuPanel, new UDim2(1, 0, 0, 64), new UDim2(0, 0, 0, 12), strings.title, 60, true));
-		title.TextColor3 = THEME.gold;
+		decorateTitle(title);
 		const subtitle = centered(
-			makeLabel(menuPanel, new UDim2(1, -40, 0, 40), new UDim2(0, 20, 0, 78), strings.subtitle, 18),
+			makeLabel(menuPanel, new UDim2(1, -16, 0, 40), new UDim2(0, 8, 0, 78), strings.subtitle, 17),
 		);
 		subtitle.TextWrapped = true;
 		subtitle.TextColor3 = THEME.textDim;
 		// Рейтинг и счётчики игрока (спека §7.3); пусто, пока профиль не пришёл.
 		this.menuProfile = centered(makeLabel(menuPanel, new UDim2(1, -20, 0, 24), new UDim2(0, 10, 0, 122), "", 18, true));
 		this.menuProfile.TextColor3 = THEME.gold;
-		this.soloButton = makeButton(menuPanel, new UDim2(1, -80, 0, BUTTON_H), new UDim2(0, 40, 0, 154), strings.menuSolo, 24);
+		this.soloButton = makeButton(menuPanel, new UDim2(1, -80, 0, BUTTON_H), new UDim2(0, 40, 0, 154), strings.menuSolo, 24, true);
 		this.soloButton.Activated.Connect(() => this.callbacks.startSolo());
 		this.pvpButton = makeButton(menuPanel, new UDim2(1, -80, 0, BUTTON_H), new UDim2(0, 40, 0, 218), strings.menuPvp, 24);
 		this.pvpButton.Activated.Connect(() => this.callbacks.findOpponent());
@@ -115,6 +136,14 @@ export class Screens {
 		});
 		const helpButton = makeButton(menuPanel, new UDim2(1, -80, 0, BUTTON_H), new UDim2(0, 40, 0, 346), strings.menuHelp, 20);
 		helpButton.Activated.Connect(() => this.showHelp(true));
+		const menuIcon = (button: TextButton, name: IconName) => {
+			const size = BUTTON_H - 6;
+			this.menuIcons.push({ slot: new IconSlot(button, new UDim2(0, size, 0, size), new UDim2(0, 10, 0, 3), this.icons), name });
+		};
+		menuIcon(this.soloButton, "infantry");
+		menuIcon(this.pvpButton, "cavalry");
+		menuIcon(boardButton, "gold");
+		menuIcon(helpButton, "builder");
 		// Почему игрок вернулся в меню: матч отменён, телепорт не удался и т. п. (спека §7.1).
 		this.menuNotice = centered(makeLabel(menuPanel, new UDim2(1, -40, 0, 52), new UDim2(0, 20, 0, 408), "", 17));
 		this.menuNotice.TextWrapped = true;
@@ -330,6 +359,12 @@ export class Screens {
 			setText(this.soloButton, this.strings.menuSolo);
 			setText(this.pvpButton, this.strings.menuPvp);
 		}
+	}
+
+	/** Каждый кадр: фигурки на кнопках меню появляются, когда загрузились их меши. */
+	update(): void {
+		if (!this.menu.Visible) return;
+		for (const icon of this.menuIcons) icon.slot.show(icon.name);
 	}
 
 	/** Нажатая кнопка режима показывает ожидание, пока сервер не ответил. */

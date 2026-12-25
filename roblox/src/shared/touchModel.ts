@@ -308,6 +308,9 @@ export interface HudMetrics {
   /** Кнопка действия нижней панели (найм, постройка). */
   buttonW: number;
   buttonH: number;
+  /** Сторона фигурки на кнопке действия и в верхней строке. */
+  iconSize: number;
+  topIcon: number;
   /** Слот очереди найма. */
   slotW: number;
   slotH: number;
@@ -343,7 +346,8 @@ export function hudMetrics(touch: boolean): HudMetrics {
   const pad = 8;
   const count = HUD_LAYOUT.actionButtons;
   const buttonW = touch ? 104 : 118;
-  const buttonH = 58;
+  // На ПК кнопка выше: рядом с двумя строками цены и времени стоит фигурка (R8.6).
+  const buttonH = touch ? 58 : 78;
   const slotH = touch ? 56 : 34;
   const slotW = 82;
   const bottomW = max(count * buttonW + (count - 1) * gap, PRODUCTION.queueSize * (slotW + gap) - gap) + pad * 2;
@@ -362,6 +366,8 @@ export function hudMetrics(touch: boolean): HudMetrics {
     pad,
     buttonW,
     buttonH,
+    iconSize: touch ? 44 : 56,
+    topIcon: 30,
     slotW,
     slotH,
     bottomW,

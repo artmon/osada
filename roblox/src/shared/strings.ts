@@ -46,7 +46,6 @@ export interface Strings {
   surrenderQuestionPvp: string;
   menuHelp: string;
   connecting: string;
-  gold: string;
   perSec: string;
   veins: string;
   army: string;
@@ -134,7 +133,6 @@ const RU: Strings = {
   surrenderQuestionPvp: 'Сдаться? Победа достанется сопернику.',
   menuHelp: 'Как играть',
   connecting: 'Подключение…',
-  gold: 'Золото',
   perSec: '/с',
   veins: 'жил',
   army: 'армия',
@@ -304,7 +302,6 @@ const EN: Strings = {
   surrenderQuestionPvp: 'Surrender? Your opponent will win.',
   menuHelp: 'How to play',
   connecting: 'Connecting…',
-  gold: 'Gold',
   perSec: '/s',
   veins: 'veins',
   army: 'army',

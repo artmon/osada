@@ -34,7 +34,9 @@ import { FlagField } from "./flags";
 import { FogView } from "./fogView";
 import { makeScreenGui, refreshScales, setClickHandler, setTouchLayout, uiScale } from "./gui";
 import { Hud } from "./hud";
+import { IconFactory } from "./icons";
 import { InputController } from "./input";
+import { MenuBackdrop } from "./menuBackdrop";
 import { Minimap } from "./minimap";
 import { ModelLibrary } from "./modelLibrary";
 import { Overlays } from "./overlays";
@@ -43,6 +45,7 @@ import { hudMetrics, TOUCH, viewShiftFraction, type HudMetrics } from "../shared
 import { TouchController } from "./touch";
 import { TouchBar } from "./touchBar";
 import { TerrainView } from "./terrain";
+import { UnitLibrary } from "./unitLibrary";
 
 const LocalizationService = game.GetService("LocalizationService");
 const Players = game.GetService("Players");
@@ -68,9 +71,11 @@ const map = createMap();
 const library = new ModelLibrary();
 const flags = new FlagField(worldFolder);
 const terrain = new TerrainView(worldFolder, library, flags);
-// До начала партии вся карта под туманом: за меню не видно ни леса, ни жил.
+// До меню и до начала партии вся карта под туманом.
 const fogView = new FogView(worldFolder, terrain);
-const entities = new EntityView(worldFolder);
+const unitLibrary = new UnitLibrary();
+const entities = new EntityView(worldFolder, unitLibrary);
+const icons = new IconFactory(library, unitLibrary);
 const buildings = new BuildingView(worldFolder, library, flags);
 const ambient = new AmbientView(worldFolder, terrain);
 const sound = new SoundBoard();
@@ -149,6 +154,8 @@ const overlayGui = makeScreenGui("OsadaOverlay", 5, playerGui);
 const hudGui = makeScreenGui("OsadaHud", 10, playerGui);
 const screensGui = makeScreenGui("OsadaScreens", 20, playerGui);
 
+const backdrop = new MenuBackdrop(screensGui, map, { terrain, fog: fogView, buildings, entities, ambient });
+
 const selection = createSelection();
 
 function send(args: number[], ids: number[]): void {
@@ -167,6 +174,19 @@ function requestMatch(pvp: boolean): void {
 	remotes.command.FireServer(OP.ready, pvp ? MODE_CODE.pvp : MODE_CODE.solo, 0, 0, []);
 }
 
+/** Меню вместо партии: её состояние больше не нужно, за меню — живая сцена. */
+function enterMenu(notice = ""): void {
+	store = undefined;
+	fog = undefined;
+	viewFlipped = false;
+	hudVisible = false;
+	hud.setVisible(false);
+	input.reset();
+	fx.clear();
+	backdrop.start();
+	screens.showMenu(true, notice);
+}
+
 const screens: Screens = new Screens(screensGui, strings, {
 	startSolo: () => requestMatch(false),
 	findOpponent: () => requestMatch(true),
@@ -174,7 +194,7 @@ const screens: Screens = new Screens(screensGui, strings, {
 		readySentAtSec = undefined;
 		remotes.command.FireServer(OP.cancelSearch, 0, 0, 0, []);
 		screens.showSearching(false);
-		screens.showMenu(true);
+		enterMenu();
 	},
 	openBoard: () => {
 		const now = os.clock();
@@ -194,7 +214,7 @@ const screens: Screens = new Screens(screensGui, strings, {
 			remotes.command.FireServer(OP.toLobby, 0, 0, 0, []);
 			return;
 		}
-		screens.showMenu(true);
+		enterMenu();
 	},
 	playAgain: () => {
 		if (store !== undefined && store.remote) {
@@ -206,12 +226,12 @@ const screens: Screens = new Screens(screensGui, strings, {
 		if (requestedPvp) {
 			// Соперника снова ищут из меню: экран итога больше не нужен.
 			screens.showOutcome(undefined);
-			screens.showMenu(true);
+			enterMenu();
 		}
 		requestMatch(requestedPvp);
 	},
 	confirmSurrender: () => send([OP.surrender, 0, 0, 0], []),
-});
+}, icons);
 
 function playing(): boolean {
 	return store !== undefined && store.outcome === OUTCOME_CODE.playing;
@@ -285,6 +305,7 @@ function buildHud(touch: boolean): void {
 			},
 		},
 		metrics,
+		icons,
 	);
 	minimap = new Minimap(hud.dock, (x, z) => cameraController.focusOn(x, z));
 	minimap.setFlipped(viewFlipped);
@@ -371,7 +392,7 @@ remotes.state.OnClientEvent.Connect((...args: unknown[]) => {
 		// Меню поверх идущей у клиента партии не показывается: её закроет экран итога.
 		if (!playing()) {
 			screens.showOutcome(undefined);
-			screens.showMenu(true, noticeText(strings, notice));
+			enterMenu(noticeText(strings, notice));
 		}
 		print(`${LOG} меню: сообщение=${notice}`);
 		return;
@@ -454,6 +475,7 @@ remotes.state.OnClientEvent.Connect((...args: unknown[]) => {
 		const pvp = args[2] === MODE_CODE.pvp;
 		const limitSec = typeIs(args[3], "number") ? args[3] : 0;
 		const remote = args[4] === 1;
+		backdrop.stop();
 		store = createClientStore(owner, pvp, limitSec, remote);
 		requestedPvp = pvp;
 		viewFlipped = owner === "ai";
@@ -570,7 +592,8 @@ function viewBounds(): [Vector2, Vector2] {
 let lastViewport = new Vector2(0, 0);
 
 RunService.RenderStepped.Connect((dt) => {
-	cameraController.update(dt);
+	if (!backdrop.isActive()) cameraController.update(dt);
+	backdrop.updateView(os.clock(), dt);
 
 	const camera = Workspace.CurrentCamera;
 	if (camera !== undefined && camera.ViewportSize !== lastViewport) {
@@ -604,6 +627,8 @@ RunService.RenderStepped.Connect((dt) => {
 		flags.update(now, viewMin, viewMax);
 		ambient.update(now, viewMin, viewMax);
 		if (!touchScheme) terrain.sway(now, viewMin, viewMax);
+		screens.update();
+		backdrop.updateWorld(now);
 		if (current === undefined || grid === undefined) return;
 
 		// Эффекты читают состояние юнитов до того, как отрисовка заберёт очередь погибших.

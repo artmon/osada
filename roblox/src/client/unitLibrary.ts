@@ -33,6 +33,8 @@ function bakeClip(unitType: UnitType, source: PoseClip): RigClip {
 }
 
 export class UnitLibrary {
+	/** Загрузка закончилась: кого нет, того рисуют примитивы. */
+	ready = false;
 	private templates = new Map<UnitMesh, MeshPart>();
 	private clips = new Map<UnitType, Map<ClipName, RigClip>>();
 	/** Юниты, у которых загружены все меши: половину фигурки не показываем. */
@@ -101,6 +103,7 @@ export class UnitLibrary {
 			}
 		}
 		while (pending > 0) task.wait(0.05);
+		this.ready = true;
 		print(
 			`${LOG} меши юнитов: ${this.templates.size()} из ${requested.size()} ` +
 				`за ${math.round((os.clock() - startedAt) * 1000)} мс`,
