@@ -1,8 +1,9 @@
 // Общие кирпичики интерфейса в стиле «тёмное дерево» (спека §6.5): панели, подписи, кнопки.
 // Панели масштабируются целиком через UIScale — раскладка задаётся в пикселях для высоты 900.
 
-import { HUD_LAYOUT, hudScale } from "../shared/touchModel";
+import { fitHudScale, HUD_LAYOUT, hudMetrics } from "../shared/touchModel";
 
+const GuiService = game.GetService("GuiService");
 const Workspace = game.GetService("Workspace");
 
 export const THEME = {
@@ -26,18 +27,28 @@ export const THEME = {
 } as const;
 
 let scales: UIScale[] = [];
-let touchLayout = false;
+let layout = hudMetrics(false);
+
+/** Отступы верхней строки от левого и правого края экрана: её не перекрывает системная полоса Roblox. */
+export function topInsets(viewportWidth: number): [left: number, right: number] {
+	const inset = GuiService.TopbarInset;
+	const left = math.max(HUD_LAYOUT.margin, inset.Min.X + 6);
+	const right = inset.Max.X > 0 ? math.max(HUD_LAYOUT.margin, viewportWidth - inset.Max.X + 6) : HUD_LAYOUT.margin;
+	return [left, right];
+}
 
 /** Текущий общий масштаб интерфейса: позиции панелей на экране считаются с его учётом. */
 export function uiScale(): number {
 	const camera = Workspace.CurrentCamera;
-	const height = camera !== undefined ? camera.ViewportSize.Y : HUD_LAYOUT.referenceHeight;
-	return hudScale(height, touchLayout);
+	if (camera === undefined) return 1;
+	const size = camera.ViewportSize;
+	const [left, right] = topInsets(size.X);
+	return fitHudScale(layout, size.X, size.Y, left, right);
 }
 
 /** Тач-раскладка масштабируется не мельче, чем позволяют кнопки 44 pt. */
 export function setTouchLayout(touch: boolean): void {
-	touchLayout = touch;
+	layout = hudMetrics(touch);
 	refreshScales();
 }
 

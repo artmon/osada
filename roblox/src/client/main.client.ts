@@ -591,6 +591,17 @@ function viewBounds(): [Vector2, Vector2] {
 
 let lastViewport = new Vector2(0, 0);
 
+/** Подогнать интерфейс под размер окна и системную панель Roblox. */
+function relayout(): void {
+	refreshScales();
+	hud.layoutTop();
+	screens.layout(lastViewport.Y, uiScale());
+	applyViewShift();
+}
+
+// Отступ системной панели может обновиться позже размера окна, а масштаб зависит от обоих.
+GuiService.GetPropertyChangedSignal("TopbarInset").Connect(relayout);
+
 RunService.RenderStepped.Connect((dt) => {
 	if (!backdrop.isActive()) cameraController.update(dt);
 	backdrop.updateView(os.clock(), dt);
@@ -598,10 +609,7 @@ RunService.RenderStepped.Connect((dt) => {
 	const camera = Workspace.CurrentCamera;
 	if (camera !== undefined && camera.ViewportSize !== lastViewport) {
 		lastViewport = camera.ViewportSize;
-		refreshScales();
-		hud.layoutTop();
-		screens.layout(lastViewport.Y, uiScale());
-		applyViewShift();
+		relayout();
 	}
 
 	const now = os.clock();

@@ -273,6 +273,8 @@ export const HUD_LAYOUT = {
   minTouchHeight: 360,
   /** Отступ панелей от края экрана, реальные px (не масштабируется). */
   margin: 10,
+  /** Зазор между соседними панелями на экране, реальные px. */
+  topGap: 8,
   /** Предел сдвига точки фокуса камеры вверх, доля высоты экрана. */
   maxViewShift: 0.3,
   minimapPxPerTile: 1.8,
@@ -286,6 +288,42 @@ export const HUD_LAYOUT = {
 export function hudScale(viewportHeight: number, touch: boolean): number {
   const low = touch ? HUD_LAYOUT.touchMinScale : HUD_LAYOUT.minScale;
   return max(low, min(HUD_LAYOUT.maxScale, viewportHeight / HUD_LAYOUT.referenceHeight));
+}
+
+/**
+ * Масштаб для окна данных размеров: обычный — по высоте, а в узком окне меньше, чтобы нижний док
+ * и верхняя строка поместились по ширине. Ниже наименьшего масштаба не опускается. `left` и `right` —
+ * отступы верхней строки от краёв экрана, px: её теснит системная панель Roblox.
+ */
+export function fitHudScale(
+  metrics: HudMetrics,
+  viewportWidth: number,
+  viewportHeight: number,
+  left: number,
+  right: number,
+): number {
+  const low = metrics.touch ? HUD_LAYOUT.touchMinScale : HUD_LAYOUT.minScale;
+  const dock = (viewportWidth - HUD_LAYOUT.margin * 2) / metrics.panelsW;
+  const topRoom = viewportWidth - left - right - HUD_LAYOUT.topGap * 2;
+  const top = topRoom / (metrics.goldW + metrics.timerW + metrics.surrenderW);
+  return max(low, min(hudScale(viewportHeight, metrics.touch), dock, top));
+}
+
+/**
+ * Стоит ли таймер слева от «Сдаться», а не по центру. На телефоне — всегда, на ПК — когда по центру
+ * его перекрыла бы строка золота (`left` — её левый край на экране, px).
+ */
+export function timerAtSide(metrics: HudMetrics, scale: number, viewportWidth: number, left: number): boolean {
+  if (metrics.touch) return true;
+  const goldRight = left + metrics.goldW * scale + HUD_LAYOUT.topGap;
+  return viewportWidth / 2 - (metrics.timerW * scale) / 2 < goldRight;
+}
+
+/** Не помещается ли панель выделения справа от нижней панели (ПК): тогда она стоит над доком. */
+export function sideAboveDock(metrics: HudMetrics, scale: number, viewportWidth: number): boolean {
+  if (metrics.touch) return false;
+  const used = metrics.panelsW * scale + HUD_LAYOUT.topGap + metrics.sideW * scale;
+  return used + HUD_LAYOUT.margin * 2 > viewportWidth;
 }
 
 /**
@@ -325,6 +363,8 @@ export interface HudMetrics {
   hintW: number;
   /** Высота стопки правее миникарты: нижняя панель, тач-ряд, подсказка. */
   stackH: number;
+  /** Миникарта и панели правее неё, без строки подсказки: столько места по ширине нужно всегда. */
+  panelsW: number;
   /** Левый нижний док: миникарта, нижняя панель, тач-ряд и подсказка. */
   dockW: number;
   dockH: number;
@@ -379,6 +419,7 @@ export function hudMetrics(touch: boolean): HudMetrics {
     hintH,
     hintW,
     stackH,
+    panelsW: panelLeft + max(bottomW, barW),
     dockW: panelLeft + max(bottomW, barW, hintW),
     dockH: max(minimapH, stackH),
     goldW: touch ? 400 : 470,

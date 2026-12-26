@@ -19,6 +19,8 @@ const OPEN_SEC = 0.9;
 const CUT_SEC = 0.45;
 /** Дольше занавес не ждёт: лучше простые фигурки, чем пустой фон. */
 const MAX_WAIT_SEC = 25;
+/** Всё загружено, но движок ещё дорисовывает дальние скалы и землю: столько ждём после загрузки. */
+const SETTLE_SEC = 1;
 
 export interface BackdropViews {
 	terrain: TerrainView;
@@ -31,6 +33,8 @@ export interface BackdropViews {
 export class MenuBackdrop {
 	private store: ClientStore | undefined;
 	private startedAtSec = 0;
+	/** Когда всё впервые оказалось загружено; дальше занавес задержки не ждёт. */
+	private loadedAtSec: number | undefined;
 	private curtain: Frame;
 	/** Занавес: 1 — закрыт, 0 — открыт. */
 	private closed = 0;
@@ -84,7 +88,9 @@ export class MenuBackdrop {
 	updateView(nowSec: number, dt: number): void {
 		// Сцену открываем, когда всё загрузилось: иначе лес и отряды подменялись бы на глазах.
 		const loaded = this.views.terrain.isBuilt() && this.views.entities.isLoaded();
-		const waiting = this.store !== undefined && !loaded && nowSec - this.startedAtSec < MAX_WAIT_SEC;
+		if (loaded && this.loadedAtSec === undefined) this.loadedAtSec = nowSec;
+		const settled = this.loadedAtSec !== undefined && nowSec - this.loadedAtSec >= SETTLE_SEC;
+		const waiting = this.store !== undefined && !settled && nowSec - this.startedAtSec < MAX_WAIT_SEC;
 		if (this.closed > 0 && !waiting) {
 			this.closed = math.max(0, this.closed - dt / this.openSec);
 			this.curtain.BackgroundTransparency = 1 - this.closed;

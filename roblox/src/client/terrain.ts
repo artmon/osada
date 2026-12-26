@@ -56,6 +56,11 @@ interface VeinView {
 	code: number;
 }
 
+/** Верх подложки под картой: ниже речного дна, внутри вокселей земли. */
+const UNDERLAY_TOP = -7;
+/** Верх равнины вокруг карты: чуть ниже земли. */
+const FAR_TOP = -0.1;
+
 /** Дерево, которое качает ветер: `rest` — место меша относительно комля. */
 interface Tree {
 	part: BasePart;
@@ -352,8 +357,10 @@ export class TerrainView {
 		const depth = MAP_STUDS.depth + margin * 2;
 		const centerX = MAP_STUDS.width / 2;
 		const centerZ = MAP_STUDS.depth / 2;
+		// Плиты толстые, до подложки под картой: между ними не остаётся щели, в которую видно небо.
+		const thick = FAR_TOP - UNDERLAY_TOP;
 		const plate = (sizeX: number, sizeZ: number, x: number, z: number) =>
-			makePart(this.folder, new Vector3(sizeX, 1, sizeZ), new Vector3(x, -0.6, z), PALETTE.farGrass);
+			makePart(this.folder, new Vector3(sizeX, thick, sizeZ), new Vector3(x, FAR_TOP - thick / 2, z), PALETTE.farGrass);
 		for (const side of [-1, 1]) {
 			const z = centerZ + (side * (depth + reach)) / 2;
 			// Углы — отдельные плиты: деталь длиннее 2048 стадов движок обрежет.
@@ -361,6 +368,9 @@ export class TerrainView {
 			for (const corner of [-1, 1]) plate(reach, reach, centerX + (corner * (width + reach)) / 2, z);
 			plate(reach, depth, centerX + (side * (width + reach)) / 2, centerZ);
 		}
+		// Под самой картой: движок дорисовывает воксели не сразу, и без подложки сквозь землю видно небо.
+		const under = new Vector3(width, 1, depth);
+		makePart(this.folder, under, new Vector3(centerX, UNDERLAY_TOP - 0.5, centerZ), PALETTE.farGrass);
 	}
 
 	/** Terrain не построился: плоская трава и вода, чтобы партия шла не над пустотой. */

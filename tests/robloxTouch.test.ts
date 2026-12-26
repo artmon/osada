@@ -13,10 +13,13 @@ import { STRINGS } from '../roblox/src/shared/strings';
 import {
   cancelGesture,
   createGesture,
+  fitHudScale,
   gestureTick,
   HUD_LAYOUT,
   hudMetrics,
   hudScale,
+  sideAboveDock,
+  timerAtSide,
   TOUCH,
   touchDown,
   touchMove,
@@ -268,6 +271,47 @@ describe('раскладка HUD', () => {
     expect(touch.sideW).toBeLessThanOrEqual(touch.minimapW + 10);
     // Строка золота, таймер и «Сдаться» в одну строку.
     expect(margin * 2 + touch.goldW + 8 / scale + touch.timerW + 8 / scale + touch.surrenderW).toBeLessThanOrEqual(width);
+  });
+
+  it('в обычном широком окне масштаб прежний — по высоте, таймер по центру, выделение справа', () => {
+    const left = HUD_LAYOUT.margin;
+    const right = HUD_LAYOUT.margin;
+    for (const [w, h] of [[1920, 1080], [1280, 720], [2560, 1440]]) {
+      const fit = fitHudScale(desktop, w, h, left, right);
+      expect(fit).toBe(hudScale(h, false));
+      expect(timerAtSide(desktop, fit, w, left)).toBe(false);
+      expect(sideAboveDock(desktop, fit, w)).toBe(false);
+    }
+    expect(fitHudScale(touch, 844, 390, 56, 56)).toBe(hudScale(390, true));
+    // Планшет 4:3.
+    expect(fitHudScale(touch, 1024, 768, 10, 10)).toBe(hudScale(768, true));
+  });
+
+  it('в узком окне ПК панели не выходят за край и не перекрывают друг друга', () => {
+    // Последние два случая — слева кнопки системной панели Roblox.
+    const windows = [
+      [723, 750, 10], [800, 900, 10], [1000, 1000, 10], [1024, 768, 10], [900, 1400, 10], [620, 900, 130], [723, 750, 220],
+    ];
+    const right = HUD_LAYOUT.margin;
+    for (const [w, h, left] of windows) {
+      const fit = fitHudScale(desktop, w, h, left, right);
+      expect(HUD_LAYOUT.margin * 2 + desktop.panelsW * fit).toBeLessThanOrEqual(w + 1e-6);
+      // Верхняя строка слева направо: золото, таймер, «Сдаться».
+      const goldRight = left + desktop.goldW * fit;
+      const surrenderLeft = w - right - desktop.surrenderW * fit;
+      const timerW = desktop.timerW * fit;
+      const timerLeft = timerAtSide(desktop, fit, w, left) ? surrenderLeft - HUD_LAYOUT.topGap - timerW : (w - timerW) / 2;
+      expect(timerLeft).toBeGreaterThanOrEqual(goldRight + HUD_LAYOUT.topGap - 1e-6);
+      expect(timerLeft + timerW).toBeLessThanOrEqual(surrenderLeft);
+      // Панель выделения рядом с нижней панелью только там, где ей хватает места.
+      if (!sideAboveDock(desktop, fit, w)) {
+        const sideLeft = w - HUD_LAYOUT.margin - desktop.sideW * fit;
+        expect(sideLeft).toBeGreaterThan(HUD_LAYOUT.margin + desktop.panelsW * fit);
+      }
+    }
+    // Мельче наименьшего масштаба интерфейс не становится.
+    expect(fitHudScale(desktop, 300, 900, 10, 10)).toBe(HUD_LAYOUT.minScale);
+    expect(fitHudScale(touch, 300, 900, 10, 10)).toBe(HUD_LAYOUT.touchMinScale);
   });
 
   it('точка фокуса камеры поднята к середине свободного поля только на тач-экране', () => {

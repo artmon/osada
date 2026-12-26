@@ -21,7 +21,7 @@ import {
 } from "../shared/hudModel";
 import type { IconName } from "../shared/iconModel";
 import type { Strings } from "../shared/strings";
-import { HUD_LAYOUT, type HudMetrics } from "../shared/touchModel";
+import { HUD_LAYOUT, sideAboveDock, timerAtSide, type HudMetrics } from "../shared/touchModel";
 import {
 	makeButton,
 	makeDock,
@@ -32,11 +32,10 @@ import {
 	setText,
 	setVisible,
 	THEME,
+	topInsets,
 	uiScale,
 } from "./gui";
 import { IconSlot, type IconFactory } from "./icons";
-
-const GuiService = game.GetService("GuiService");
 
 export type InputMode = "normal" | "attackMove" | "placement";
 
@@ -136,12 +135,12 @@ export class Hud {
 			this.topCells.push({ icon, name: cell.name, label });
 		}
 
-		// На телефоне таймер стоит слева от «Сдаться»: по центру его перекрыла бы строка золота.
+		// Место таймера и панели выделения зависит от ширины окна — см. layoutTop.
 		this.topCenter = makePanel(
 			root,
 			new UDim2(0, m.timerW, 0, m.goldH),
 			new UDim2(0.5, 0, 0, 10),
-			m.touch ? new Vector2(1, 0) : new Vector2(0.5, 0),
+			new Vector2(0.5, 0),
 		);
 		this.timeLabel = makeLabel(this.topCenter, new UDim2(1, 0, 1, 0), new UDim2(0, 0, 0, 0), "0:00", 22, true);
 		this.timeLabel.TextXAlignment = Enum.TextXAlignment.Center;
@@ -297,15 +296,20 @@ export class Hud {
 	layoutTop(): void {
 		const m = this.metrics;
 		const scale = uiScale();
-		const inset = GuiService.TopbarInset;
-		const left = math.max(10, inset.Min.X + 6);
 		const camera = game.GetService("Workspace").CurrentCamera;
 		const viewportWidth = camera !== undefined ? camera.ViewportSize.X : 1280;
-		const right = inset.Max.X > 0 ? math.max(10, viewportWidth - inset.Max.X + 6) : 10;
+		const [left, right] = topInsets(viewportWidth);
 		this.topLeft.Position = new UDim2(0, left, 0, 10);
 		this.topRight.Position = new UDim2(1, -right, 0, 10);
-		if (m.touch) {
-			this.topCenter.Position = new UDim2(1, -(right + m.surrenderW * scale + 8), 0, 10);
+		const atSide = timerAtSide(m, scale, viewportWidth, left);
+		this.topCenter.AnchorPoint = new Vector2(atSide ? 1 : 0.5, 0);
+		this.topCenter.Position = atSide
+			? new UDim2(1, -(right + m.surrenderW * scale + HUD_LAYOUT.topGap), 0, 10)
+			: new UDim2(0.5, 0, 0, 10);
+		if (!m.touch) {
+			const lift = sideAboveDock(m, scale, viewportWidth) ? m.dockH * scale + HUD_LAYOUT.topGap : 0;
+			this.side.Position = new UDim2(1, -10, 1, -(10 + lift));
+		} else {
 			// Панель выделения — слева под строкой золота: справа внизу её закрыл бы док.
 			this.side.Position = new UDim2(0, 10, 0, 10 + m.goldH * scale + 6);
 		}
