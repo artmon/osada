@@ -1,5 +1,7 @@
 // Туман войны (спека `roblox-grafika.md` §7.1): картинка на плоскости у земли, пиксель на клетку.
-// Картинку создать нельзя (настройка игры выключена, мало памяти) — запасные плиты 2×2 клетки.
+// Картинку нельзя создать или записать (настройка игры выключена, мало памяти) — запасные плиты
+// 2×2 клетки. При выключенной настройке картинка создаётся, но запись в неё падает, причём не сразу:
+// запрет приходит уже после запуска, поэтому неудача проверяется при каждой записи.
 // Плотность считает shared/fogModel.ts, здесь она только попадает на экран.
 
 import { WORLD } from "game/constants";
@@ -30,11 +32,14 @@ const FOG_Y = 0.55;
 const CANVAS_PER_TILE = 8;
 /** Запасная плита накрывает столько клеток по стороне. */
 const PLATE_TILES = 2;
+/** Первые секунды картинка перезаписывается и без изменений: так запрет замечается вовремя. */
+const PROBE_SEC = 15;
+const PROBE_EVERY_SEC = 0.5;
 
 interface FogSurface {
-	/** Показать новую плотность изменившихся пикселей. */
-	paint(field: FogField, changed: readonly number[]): void;
-	paintAll(field: FogField): void;
+	/** Показать новую плотность изменившихся пикселей; строка — причина, почему не вышло. */
+	paint(field: FogField, changed: readonly number[]): string | undefined;
+	paintAll(field: FogField): string | undefined;
 }
 
 /** Картинка с плавными краями: сглаживание между пикселями делает движок. */
@@ -85,14 +90,19 @@ class ImageSurface implements FogSurface {
 		plane.Parent = folder;
 	}
 
-	paint(field: FogField, changed: readonly number[]): void {
+	paint(field: FogField, changed: readonly number[]): string | undefined {
 		for (const index of changed) this.writeAlpha(field, index);
-		this.image.WritePixelsBuffer(Vector2.zero, this.size, this.pixels);
+		return this.flush();
 	}
 
-	paintAll(field: FogField): void {
+	paintAll(field: FogField): string | undefined {
 		for (let i = 0; i < field.shown.size(); i++) this.writeAlpha(field, i);
-		this.image.WritePixelsBuffer(Vector2.zero, this.size, this.pixels);
+		return this.flush();
+	}
+
+	private flush(): string | undefined {
+		const [ok, err] = pcall(() => this.image.WritePixelsBuffer(Vector2.zero, this.size, this.pixels));
+		return ok ? undefined : tostring(err);
 	}
 
 	private writeAlpha(field: FogField, index: number): void {
@@ -127,17 +137,19 @@ class PlateSurface implements FogSurface {
 		}
 	}
 
-	paint(field: FogField, changed: readonly number[]): void {
+	paint(field: FogField, changed: readonly number[]): undefined {
 		const plates = new Set<number>();
 		for (const pixel of changed) {
 			const plate = this.plateOfPixel.get(pixel);
 			if (plate !== undefined) plates.add(plate);
 		}
 		for (const plate of plates) this.paintPlate(field, plate);
+		return undefined;
 	}
 
-	paintAll(field: FogField): void {
+	paintAll(field: FogField): undefined {
 		for (let i = 0; i < this.plates.size(); i++) this.paintPlate(field, i);
+		return undefined;
 	}
 
 	private paintPlate(field: FogField, index: number): void {
@@ -160,7 +172,10 @@ function createSurface(folder: Folder): FogSurface {
 		return image !== undefined ? new ImageSurface(folder, image) : undefined;
 	});
 	if (ok && result !== undefined) return result;
-	const reason = ok ? "не хватило памяти под картинку" : tostring(result);
+	return fallbackSurface(folder, ok ? "не хватило памяти под картинку" : tostring(result));
+}
+
+function fallbackSurface(folder: Folder, reason: string): FogSurface {
 	warn(`${LOG} туман: ${reason} — запасные плиты (нужна настройка игры «Allow Mesh / Image APIs»)`);
 	folder.ClearAllChildren();
 	return new PlateSurface(folder);
@@ -171,6 +186,9 @@ export class FogView {
 	private changed: number[] = [];
 	private changedTiles: number[] = [];
 	private surface: FogSurface;
+	private folder: Folder;
+	private ageSec = 0;
+	private probeSec = 0;
 
 	constructor(
 		parent: Instance,
@@ -179,21 +197,22 @@ export class FogView {
 		const folder = new Instance("Folder");
 		folder.Name = "Fog";
 		folder.Parent = parent;
+		this.folder = folder;
 		this.surface = createSurface(folder);
-		this.surface.paintAll(this.field);
+		this.repaint();
 	}
 
 	/** Всё закрыть (новый матч). */
 	reset(): void {
 		closeFog(this.field);
-		this.surface.paintAll(this.field);
+		this.repaint();
 		this.terrain.hideAll();
 	}
 
 	/** Убрать туман со всей карты (фон меню); партия закрывает её заново через `reset`. */
 	open(): void {
 		openFog(this.field);
-		this.surface.paintAll(this.field);
+		this.repaint();
 		this.terrain.showAll();
 	}
 
@@ -206,6 +225,23 @@ export class FogView {
 
 	/** Каждый кадр. */
 	update(dt: number): void {
-		if (stepFog(this.field, dt, this.changed)) this.surface.paint(this.field, this.changed);
+		if (stepFog(this.field, dt, this.changed)) this.check(this.surface.paint(this.field, this.changed));
+		if (this.ageSec >= PROBE_SEC) return;
+		this.ageSec += dt;
+		this.probeSec += dt;
+		if (this.probeSec < PROBE_EVERY_SEC) return;
+		this.probeSec = 0;
+		this.repaint();
+	}
+
+	private repaint(): void {
+		this.check(this.surface.paintAll(this.field));
+	}
+
+	/** Запись не удалась — дальше туман рисуют плиты. */
+	private check(failure: string | undefined): void {
+		if (failure === undefined) return;
+		this.surface = fallbackSurface(this.folder, failure);
+		this.surface.paintAll(this.field);
 	}
 }
