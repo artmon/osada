@@ -328,6 +328,7 @@ function buildHud(touch: boolean): void {
 	input.setTouchScheme(touch);
 	cameraController.setTouchScheme(touch);
 	entities.setShadows(!touch);
+	backdrop.setTouch(touch);
 	fx.setReduced(touch);
 	ambient.setReduced(touch);
 	hudDirty = true;

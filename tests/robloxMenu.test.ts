@@ -14,6 +14,7 @@ import {
   MENU_BUILDERS,
   MENU_CAMERA,
   MENU_SQUADS,
+  menuTanY,
   menuYaw,
 } from '../roblox/src/shared/menuScene';
 
@@ -106,6 +107,24 @@ describe('сцена за меню', () => {
       expect(z).toBeLessThan(MAP_STUDS.depth + 15);
       expect(Math.abs(menuYaw(time + 1) - yaw)).toBeLessThan(0.05);
     }
+  });
+});
+
+describe('поле зрения меню', () => {
+  const base = Math.tan((MENU_CAMERA.fieldOfViewDeg * Math.PI) / 360);
+  const degrees = (tanY: number) => (Math.atan(tanY) * 360) / Math.PI;
+
+  it('на планшете шире, чтобы карта теней покрывала углы кадра', () => {
+    expect(degrees(menuTanY(base, 4 / 3, true))).toBeCloseTo(52, 0);
+    for (const aspect of [4 / 3, 1.43, 1.52, 1.6]) {
+      expect(menuTanY(base, aspect, true) * aspect).toBeGreaterThanOrEqual(MENU_CAMERA.touchTanX - 1e-9);
+    }
+  });
+
+  it('на телефоне и на ПК прежнее', () => {
+    expect(menuTanY(base, 844 / 390, true)).toBe(base);
+    for (const aspect of [724 / 753, 4 / 3, 16 / 9]) expect(menuTanY(base, aspect, false)).toBe(base);
+    expect(menuTanY(base, 0, true)).toBe(base);
   });
 });
 

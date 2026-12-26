@@ -4,7 +4,7 @@
 
 import type { GameMap } from "game/map";
 import type { ClientStore } from "../shared/clientState";
-import { createMenuStore, marchMenu, MENU_CAMERA, menuYaw } from "../shared/menuScene";
+import { createMenuStore, marchMenu, MENU_CAMERA, menuTanY, menuYaw } from "../shared/menuScene";
 import type { AmbientView } from "./ambient";
 import type { BuildingView } from "./buildings";
 import type { EntityView } from "./entities";
@@ -39,6 +39,7 @@ export class MenuBackdrop {
 	/** Занавес: 1 — закрыт, 0 — открыт. */
 	private closed = 0;
 	private openSec = OPEN_SEC;
+	private touch = false;
 
 	constructor(
 		parent: Instance,
@@ -60,6 +61,11 @@ export class MenuBackdrop {
 
 	isActive(): boolean {
 		return this.store !== undefined;
+	}
+
+	/** На планшете кадр шире — см. MENU_CAMERA.touchTanX. */
+	setTouch(touch: boolean): void {
+		this.touch = touch;
 	}
 
 	/** Поставить сцену вместо прошедшей партии. */
@@ -120,15 +126,18 @@ export class MenuBackdrop {
 		if (camera === undefined) return;
 		const yaw = menuYaw(timeSec);
 		const center = new Vector3(MENU_CAMERA.centerX, MENU_CAMERA.lookY, MENU_CAMERA.centerZ);
-		const back = new Vector3(math.sin(yaw), 0, math.cos(yaw)).mul(MENU_CAMERA.distance);
-		const eye = center.add(back).add(new Vector3(0, MENU_CAMERA.height - MENU_CAMERA.lookY, 0));
-		const facing = CFrame.lookAt(eye, center);
 		const size = camera.ViewportSize;
-		const range = center.sub(eye).Magnitude;
-		const screenWidth =
-			size.Y > 0 ? (2 * range * math.tan(math.rad(MENU_CAMERA.fieldOfViewDeg) / 2) * size.X) / size.Y : 0;
+		const aspect = size.Y > 0 ? size.X / size.Y : 0;
+		const baseTan = math.tan(math.rad(MENU_CAMERA.fieldOfViewDeg) / 2);
+		const tanY = menuTanY(baseTan, aspect, this.touch);
+		// Кадр шире — камера на столько же ближе: замок остаётся того же размера.
+		const near = baseTan / tanY;
+		const back = new Vector3(math.sin(yaw), 0, math.cos(yaw)).mul(MENU_CAMERA.distance * near);
+		const eye = center.add(back).add(new Vector3(0, (MENU_CAMERA.height - MENU_CAMERA.lookY) * near, 0));
+		const facing = CFrame.lookAt(eye, center);
+		const screenWidth = 2 * center.sub(eye).Magnitude * tanY * aspect;
 		camera.CameraType = Enum.CameraType.Scriptable;
-		camera.FieldOfView = MENU_CAMERA.fieldOfViewDeg;
+		camera.FieldOfView = math.deg(math.atan(tanY)) * 2;
 		camera.CFrame = facing.add(facing.RightVector.mul(screenWidth * MENU_CAMERA.shift));
 		camera.Focus = new CFrame(center);
 	}

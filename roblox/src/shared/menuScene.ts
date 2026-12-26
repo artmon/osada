@@ -2,6 +2,7 @@
 // камера плывёт по дуге. Чистый расчёт без Roblox API: это не симуляция, а состояние для тех же
 // отрисовщиков, что в партии. Показ — client/menuBackdrop.ts, проверки — tests/robloxMenu.test.ts.
 
+import { max } from 'platform';
 import { BUILDINGS, MAP_LAYOUT, UNITS, WORLD } from 'game/constants';
 import type { GameMap } from 'game/map';
 import type { BuildingKind, UnitType } from 'game/types';
@@ -61,9 +62,19 @@ export const MENU_CAMERA = {
   /** Туда и обратно. */
   cycleSec: 120,
   fieldOfViewDeg: 45,
+  /**
+   * Тач-экран: тангенс половины поля зрения по горизонтали не меньше этого. В более узком кадре (планшет 4:3)
+   * карта теней движка не покрывает ближние углы и красит их как тень.
+   */
+  touchTanX: 0.65,
   /** Замок сдвинут влево от середины экрана на эту долю его ширины: справа панель меню. */
   shift: 0.2,
 } as const;
+
+/** Тангенс половины вертикального поля зрения: `tanY` — обычный, `aspect` — ширина экрана к высоте. */
+export function menuTanY(tanY: number, aspect: number, touch: boolean): number {
+  return touch && aspect > 0 ? max(tanY, MENU_CAMERA.touchTanX / aspect) : tanY;
+}
 
 /** Угол камеры вокруг замка. */
 export function menuYaw(timeSec: number): number {
